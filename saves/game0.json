@@ -226,7 +226,7 @@
         "name": "Venusaur",
         "element": "Grass",
         "hp": 105,
-        "max_hp": 1056,
+        "max_hp": 105,
         "level": 5,
         "attack": 12,
         "defense": 9,
