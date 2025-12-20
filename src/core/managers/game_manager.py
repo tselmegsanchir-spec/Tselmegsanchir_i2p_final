@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from src.entities.player import Player
     from src.entities.enemy_trainer import EnemyTrainer
     from src.entities.seller import Seller
+    from src.entities.evolver_npc import EvolverNPC
     from src.data.bag import Bag
 
 class GameManager:
@@ -16,6 +17,7 @@ class GameManager:
     player: Player | None
     enemy_trainers: dict[str, list[EnemyTrainer]]
     sellers: dict[str, list["Seller"]]
+    evolver_npcs: dict[str, list["EvolverNPC"]]
     bag: "Bag"
     
     # Map properties
@@ -40,6 +42,8 @@ class GameManager:
         self.player = player
         self.enemy_trainers = enemy_trainers
         self.sellers = sellers if sellers is not None else {}
+        # Ensure evolver NPCs dict exists even if not provided in save data
+        self.evolver_npcs = {}
         self.bag = bag if bag is not None else Bag([], [])
         
         # Check If you should change scene
@@ -58,6 +62,11 @@ class GameManager:
     @property
     def current_sellers(self) -> list["Seller"]:
         return self.sellers.get(self.current_map_key, [])
+    
+    @property
+    def current_evolver_npcs(self) -> list["EvolverNPC"]:
+        """Return evolver NPCs on the current map (empty if none)."""
+        return self.evolver_npcs.get(self.current_map_key, [])
         
     @property
     def current_teleporter(self) -> list[Teleport]:
@@ -93,6 +102,9 @@ class GameManager:
         for entity in self.sellers.get(self.current_map_key, []):
             if rect.colliderect(entity.animation.rect):
                 return True
+        for entity in self.evolver_npcs.get(self.current_map_key, []):
+            if rect.colliderect(entity.animation.rect):
+                return True
         
         return False
         
@@ -119,6 +131,7 @@ class GameManager:
             block = m.to_dict()
             block["enemy_trainers"] = [t.to_dict() for t in self.enemy_trainers.get(key, [])]
             block["sellers"] = [s.to_dict() for s in self.sellers.get(key, [])]
+            block["evolver_npcs"] = [e.to_dict() for e in self.evolver_npcs.get(key, [])]
             # spawn = self.player_spawns.get(key)
             # block["player"] = {
             #     "x": spawn["x"] / GameSettings.TILE_SIZE,
@@ -186,6 +199,12 @@ class GameManager:
         for m in data["map"]:
             raw_data = m.get("sellers", [])
             gm.sellers[m["path"]] = [Seller.from_dict(t, gm) for t in raw_data]
+        
+        Logger.info("Loading evolver NPCs")
+        from src.entities.evolver_npc import EvolverNPC
+        for m in data["map"]:
+            raw_data = m.get("evolver_npcs", [])
+            gm.evolver_npcs[m["path"]] = [EvolverNPC.from_dict(e, gm) for e in raw_data]
         
         Logger.info("Loading Player")
         if data.get("player"):

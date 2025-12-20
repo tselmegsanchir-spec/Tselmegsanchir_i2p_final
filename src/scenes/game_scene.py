@@ -140,7 +140,7 @@ class GameScene(Scene):
             backpack_overlay_width, backpack_overlay_height
         )
         backpack_back_button_x = self.backpack_overlay_x + backpack_overlay_width - 90
-        backpack_back_button_y = self.backpack_overlay_y + backpack_overlay_height - 390
+        backpack_back_button_y = self.backpack_overlay_y - 20  # Move X button to top
 
         self.backpack_overlay_close_button = Button(
         "UI/button_x.png", "UI/button_x_hover.png",
@@ -150,6 +150,7 @@ class GameScene(Scene):
         # Track selection and clickable regions inside the backpack overlay
         self.selected_monster_index: int = 0
         self._backpack_layout: dict | None = None
+        self.backpack_page_offset: int = 0  # Track current page (0, 2, 4 for pages 1, 2, 3)
 
         self.setting_overlay_visible: bool = False
         
@@ -364,35 +365,28 @@ class GameScene(Scene):
         overlay_x = (GameSettings.SCREEN_WIDTH - overlay_width) // 2
         overlay_y = (GameSettings.SCREEN_HEIGHT - overlay_height) // 2
 
-        # Create a simple 2x3 grid for 6 Pokemon slots
-        PADDING = 15  # Reduced padding
-        MONSTER_SLOT_SIZE = 85  # Slightly larger slots for better visibility
+        # Create a 2x1 grid for 2 Pokemon slots per page (pagination: 3 pages total, 2 pokemon each)
+        PADDING = 15
+        MONSTER_SLOT_SIZE = 120  # Larger slots since only 2 pokemon per page
         COLUMNS = 2
-        ROWS = 3
+        ROWS = 1
 
-        # Calculate available space for the grid (leave more room for header/footer/items)
+        # Calculate available space for the 2 pokemon to share the overlay equally
         available_width = overlay_width - 2 * PADDING
-        available_height = overlay_height - 2 * PADDING - 180  # Space for header, items section, and footer
 
-        # Calculate spacing between slots (reduce vertical spacing significantly)
-        slot_spacing_x = max(20, (available_width - (COLUMNS * MONSTER_SLOT_SIZE)) // (COLUMNS - 1)) if COLUMNS > 1 else 0
-        slot_spacing_y = max(5, (available_height - (ROWS * MONSTER_SLOT_SIZE)) // (ROWS - 1)) if ROWS > 1 else 0  # Reduced from 15 to 5
-
-        # If spacing is too large, reduce slot size slightly
-        if slot_spacing_y > 40:
-            MONSTER_SLOT_SIZE = 75
-            slot_spacing_x = max(15, (available_width - (COLUMNS * MONSTER_SLOT_SIZE)) // (COLUMNS - 1))
-            slot_spacing_y = max(30, (available_height - (ROWS * MONSTER_SLOT_SIZE)) // (ROWS - 1))
+        # Calculate spacing between slots (minimized to reduce empty space)
+        slot_spacing_x = overlay_x
+        slot_spacing_y = 0  # No vertical spacing needed for 1 row
 
         # Start position for the grid (center it better)
-        start_x = overlay_x + PADDING + 10
-        start_y = overlay_y + PADDING + 50  # Space for header
+        start_x = overlay_x + PADDING + 100
+        start_y = overlay_y + PADDING + 130  # Space for header
 
         layout = {
             "monster_slots": [],
-            "item_slots": [],  # Restore items section
+            "item_slots": [],
             "evolve_buttons": [],
-            "ITEM_SLOT_SIZE": MONSTER_SLOT_SIZE,  # Use the actual slot size
+            "ITEM_SLOT_SIZE": MONSTER_SLOT_SIZE,
             "ITEM_PADDING": PADDING,
             "start_x": start_x,
             "start_y": start_y,
@@ -402,70 +396,73 @@ class GameScene(Scene):
         if monsters_list:
             self.selected_monster_index = min(self.selected_monster_index, len(monsters_list) - 1)
 
-        # Create 6 equally spaced slots in a 2x3 grid
-        for i in range(6):  # Always show exactly 6 slots
+        # Show only 2 pokemon per page based on backpack_page_offset
+        monsters_per_page = 2
+        for i in range(monsters_per_page):
+            monster_index = self.backpack_page_offset + i
             col = i % COLUMNS
             row = i // COLUMNS
 
             slot_x = start_x + col * (MONSTER_SLOT_SIZE + slot_spacing_x)
             slot_y = start_y + row * (MONSTER_SLOT_SIZE + slot_spacing_y)
 
-            # Ensure slots stay within overlay bounds with extra safety margin
-            max_x = overlay_x + overlay_width - MONSTER_SLOT_SIZE - PADDING - 20  # Extra margin for evolve button
-            max_y = overlay_y + overlay_height - MONSTER_SLOT_SIZE - PADDING - 120  # Leave space for items and footer
+            # Ensure slots stay within overlay bounds
+            max_x = overlay_x + overlay_width - MONSTER_SLOT_SIZE - PADDING - 20
+            max_y = overlay_y + overlay_height - MONSTER_SLOT_SIZE - PADDING - 80
             
             slot_x = min(slot_x, max_x)
             slot_y = min(slot_y, max_y)
 
             slot_rect = pg.Rect(slot_x, slot_y, MONSTER_SLOT_SIZE, MONSTER_SLOT_SIZE)
-            layout["monster_slots"].append({"rect": slot_rect, "index": i})
+            layout["monster_slots"].append({"rect": slot_rect, "index": monster_index})
 
-            # Position evolve button relative to the slot (keep it compact)
-            evolve_button_x = min(slot_x + MONSTER_SLOT_SIZE + 5, overlay_x + overlay_width - 95)
+            # Position evolve button to the right of the expanded card (card is slot + 200px inflation = 220px right edge from slot_x)
+            # Card inflates by 100px on each side, so right edge is at slot_x + MONSTER_SLOT_SIZE + 100
+            card_right_edge = slot_x + 2 * MONSTER_SLOT_SIZE - 31  
+            evolve_button_x = min(card_right_edge + 14, overlay_x + overlay_width)  # 10px gap from card edge
             evolve_button_y = slot_y + MONSTER_SLOT_SIZE // 2 - 13
-            ev_rect = pg.Rect(evolve_button_x, evolve_button_y, 90, 26)
-            layout["evolve_buttons"].append({"rect": ev_rect, "index": i})
+            ev_rect = pg.Rect(evolve_button_x - 100, evolve_button_y, 90, 26)
+            layout["evolve_buttons"].append({"rect": ev_rect, "index": monster_index})
 
-        # Add items section at fixed position near bottom of overlay (not dependent on monsters)
-        # Position items at a fixed location from the bottom of the overlay
-        footer_height = 35  # Space for footer text
-        item_slot_size = 55  # Item slot size (slightly smaller)
-        item_row_height = item_slot_size + 20  # Height per row including text spacing
-        
-        # Calculate fixed position: always at bottom, leaves room for footer
-        # This keeps items in same place regardless of how many pokemon are shown
-        items_start_y = overlay_y + overlay_height - footer_height - item_row_height + 5  # Added 5px to move items down
-        layout["items_start_y"] = items_start_y
+        # Add items section - positioned between Prev/Next buttons at the bottom
+        item_slot_size = 55
+        item_spacing = 40  # Increased spacing to prevent text overlap
         
         items_list = self.game_manager.bag.items
-        ITEM_COLUMNS = 4  # Items in a row
-        item_spacing = 12
+        ITEM_COLUMNS = 4
         
-        # Calculate max y position for items (must fit before footer)
-        max_item_y = overlay_y + overlay_height - footer_height - item_slot_size - 20
+        # Position items at the bottom, between Prev and Next buttons
+        # Pagination buttons are at: page_y = overlay_y + overlay_height - 95, btn_y = page_y + 25
+        items_y = overlay_y + overlay_height - 70  # Same row as pagination buttons
+        layout["items_start_y"] = items_y
+        
+        # Calculate total width needed for items and center them
+        btn_width = 100
+        prev_button_right = overlay_x + 20 + btn_width  # Right edge of Prev button
+        next_button_left = overlay_x + overlay_width - btn_width - 20  # Left edge of Next button
+        available_width = next_button_left - prev_button_right - 40  # 40px padding on sides
+        
+        # Center items horizontally between the buttons
+        total_items_width = ITEM_COLUMNS * item_slot_size + (ITEM_COLUMNS - 1) * item_spacing
+        items_start_x = prev_button_right + (available_width - total_items_width) // 2
         
         item_slot_index = 0
         for i, item in enumerate(items_list):
             if item.get("count", 0) <= 0:
-                continue  # Skip items with 0 count
+                continue
+            
+            # Only show up to ITEM_COLUMNS items (single row)
+            if item_slot_index >= ITEM_COLUMNS:
+                break
                 
             col = item_slot_index % ITEM_COLUMNS
-            row = item_slot_index // ITEM_COLUMNS
             
-            item_x = start_x + col * (item_slot_size + item_spacing)
-            item_y = items_start_y + row * (item_slot_size + item_spacing + 25)  # Extra space for text (25px)
+            item_x = items_start_x + col * (item_slot_size + item_spacing)
+            item_y = items_y
             
-            # Ensure items stay within overlay bounds
-            if item_y > max_item_y:
-                break  # Stop if we run out of space
-                
             item_rect = pg.Rect(item_x, item_y, item_slot_size, item_slot_size)
-            layout["item_slots"].append({"rect": item_rect, "index": i})  # Store original index
+            layout["item_slots"].append({"rect": item_rect, "index": i})
             item_slot_index += 1
-        
-        # Debug: Log item positions
-        if len(layout["item_slots"]) > 0:
-            Logger.info(f"Items section: start_y={items_start_y}, max_y={max_item_y}, items_count={len(layout['item_slots'])}")
 
         self._backpack_layout = layout
         return layout
@@ -585,42 +582,42 @@ class GameScene(Scene):
         screen.blit(text_surf, (text_x, text_y))
     
     def _use_backpack_item(self, item_index: int) -> None:
-        """Use an item from the backpack overlay on the selected monster."""
+        """Use Heal Potion on selected Pokemon in backpack. Other items are battle-only."""
         items = self.game_manager.bag.items
-        if not (0 <= item_index < len(items)):
-            Logger.warning(f"Invalid item index: {item_index}")
+        if item_index >= len(items):
             return
         
-        monsters = self.game_manager.bag.monsters
-        if not monsters:
-            Logger.warning("No monsters in bag to use item on.")
-            return
-        
-        # Get the selected monster
-        selected_idx = min(self.selected_monster_index, len(monsters) - 1)
-        monster = monsters[selected_idx]
         item = items[item_index]
-        
-        # Check if item has count
-        if item.get("count", 0) <= 0:
-            Logger.warning(f"No more {item.get('name', 'item')} left.")
-            return
-        
-        # Apply item effect
         item_name = item.get("name", "")
-        applied, heal_delta, atk_delta, def_delta = self._apply_item_effect(monster, item_name)
         
-        if not applied:
-            Logger.info(f"Could not apply {item_name}.")
+        # Only Heal Potion can be used in backpack
+        if item_name not in ("Heal Potion", "Potion"):
+            Logger.info("This item can only be used during battles. Open Item menu in Fight.")
             return
         
-        # Remove item from bag
+        # Check if there's a selected Pokemon
+        monsters = self.game_manager.bag.monsters
+        if not monsters or self.selected_monster_index >= len(monsters):
+            Logger.info("Please select a Pokemon first!")
+            return
+        
+        selected_monster = monsters[self.selected_monster_index]
+        
+        # Apply healing
+        if selected_monster.get("hp", 0) >= selected_monster.get("max_hp", 0):
+            Logger.info(f"{selected_monster.get('name', 'Pokemon')}'s HP is already full!")
+            return
+        
+        heal_amount = 40
+        before = selected_monster.get("hp", 0)
+        selected_monster["hp"] = min(selected_monster["max_hp"], before + heal_amount)
+        healed = selected_monster["hp"] - before
+        
+        # Remove one item
         if self.game_manager.bag.remove_item(item_name, 1):
-            Logger.info(f"Used {item_name} on {monster['name']}.")
-            # Rebuild layout to update item counts
-            self._rebuild_backpack_layout()
-            # Save game state
-            self.game_manager.save("saves/game0.json")
+            Logger.info(f"Used {item_name}! {selected_monster.get('name', 'Pokemon')} recovered {healed} HP!")
+        else:
+            Logger.warning("Failed to use item!")
 
     def toggle_backpack_overlay(self):     
         self.backpack_overlay_visible = not self.backpack_overlay_visible   
@@ -719,6 +716,13 @@ class GameScene(Scene):
                 seller.update(dt)
             for evolver in self.game_manager.current_evolver_npcs:
                 evolver.update(dt)
+            
+            # Check if player is near a seller and presses 'm' to open shop
+            for seller in self.game_manager.current_sellers:
+                if seller.detected and input_manager.key_pressed(pg.K_m):
+                    Logger.info("Opening shop overlay")
+                    self.show_shop_overlay()
+                    break
         
         self.game_manager.bag.update(dt)
         #if input_manager.key_pressed(pg.K_b):
@@ -730,8 +734,40 @@ class GameScene(Scene):
         if self.backpack_overlay_visible:
             # Build rectangles so clicks line up with what we draw
             layout = self._rebuild_backpack_layout()
+            
+            backpack_overlay_width = 740
+            backpack_overlay_height = 460
+            backpack_overlay_x = (GameSettings.SCREEN_WIDTH - backpack_overlay_width) // 2
+            backpack_overlay_y = (GameSettings.SCREEN_HEIGHT - backpack_overlay_height) // 2
+            
             if input_manager.mouse_pressed(1):
                 mouse_pos = input_manager.mouse_pos
+                
+                # Check pagination buttons
+                monsters_per_page = 2
+                monsters_list = self.game_manager.bag.monsters
+                total_pages = (len(monsters_list) + monsters_per_page - 1) // monsters_per_page if monsters_list else 1
+                
+                if total_pages > 1:
+                    btn_width = 100
+                    btn_height = 32
+                    page_y = backpack_overlay_y + backpack_overlay_height - 95
+                    btn_y = page_y + 25
+                    
+                    # Previous button
+                    prev_enabled = self.backpack_page_offset > 0
+                    prev_rect = pg.Rect(backpack_overlay_x + 20, btn_y, btn_width, btn_height)
+                    if prev_enabled and prev_rect.collidepoint(mouse_pos):
+                        self.backpack_page_offset = max(0, self.backpack_page_offset - monsters_per_page)
+                        return
+                    
+                    # Next button
+                    next_enabled = self.backpack_page_offset + monsters_per_page < len(monsters_list)
+                    next_rect = pg.Rect(backpack_overlay_x + backpack_overlay_width - btn_width - 20, btn_y, btn_width, btn_height)
+                    if next_enabled and next_rect.collidepoint(mouse_pos):
+                        self.backpack_page_offset = min(len(monsters_list) - monsters_per_page, self.backpack_page_offset + monsters_per_page)
+                        return
+                
                 # Select monster (only if slot has a Pokemon)
                 for entry in layout["monster_slots"]:
                     if entry["rect"].collidepoint(mouse_pos) and entry["index"] < len(self.game_manager.bag.monsters):
@@ -742,15 +778,20 @@ class GameScene(Scene):
                     if entry["rect"].collidepoint(mouse_pos) and entry["index"] < len(self.game_manager.bag.monsters) and self._can_evolve(entry["index"]):
                         self._evolve_monster(entry["index"])
                         break
-                # Use item if clicked
+                # Use item if clicked (only Heal Potion is usable in backpack)
                 for entry in layout["item_slots"]:
-                    if entry["rect"].collidepoint(mouse_pos):
-                        item_index = entry["index"]
-                        # Verify item still exists and has count
-                        items = self.game_manager.bag.items
-                        if item_index < len(items) and items[item_index].get("count", 0) > 0:
-                            self._use_backpack_item(item_index)
-                        break
+                    item_index = entry["index"]
+                    items = self.game_manager.bag.items
+                    if item_index < len(items):
+                        item = items[item_index]
+                        item_name = item.get("name", "")
+                        # Only Heal Potion can be used in backpack, others are battle-only
+                        if item_name in ("Heal Potion", "Potion"):
+                            # Check click with offset to match drawing position
+                            adjusted_rect = entry["rect"].move(0, -50)
+                            if adjusted_rect.collidepoint(mouse_pos) and item.get("count", 0) > 0:
+                                self._use_backpack_item(item_index)
+                                break
         if self.navigation_panel_visible:
             self._update_navigation_panel_input()
         # If map switched during navigation, clear path
@@ -974,8 +1015,15 @@ class GameScene(Scene):
 
             monsters_list = self.game_manager.bag.monsters
             monster_header_surf = self.ui_font.render("Team (max 6):", True, (220, 240, 255))
-            screen.blit(monster_header_surf, (start_x, current_y - 45))
-            small_font = pg.font.Font(None, 30)
+            screen.blit(monster_header_surf, (start_x, current_y - 105))
+            
+            # Display coins on the right side of the header
+            coins_text = self.ui_font.render(f"Coins: {self.game_manager.bag.coins}", True, (255, 215, 0))
+            coins_x = backpack_overlay_x + backpack_overlay_width - coins_text.get_width() - 30
+            screen.blit(coins_text, (coins_x-100, current_y - 105))
+            
+            small_font = pg.font.Font(None, 30)  # Font for Pokemon card text
+            item_font = pg.font.Font(None, 18)  # Smaller font for item text only
 
             for entry in layout["monster_slots"]:
                 i = entry["index"]
@@ -985,8 +1033,8 @@ class GameScene(Scene):
                 if i < len(monsters_list):
                     monster_data = monsters_list[i]
 
-                    # Card background
-                    card_rect = slot_rect.inflate(150, 30)  # Smaller card for the new layout
+                    # Card background - expanded to fill available space (2 pokemon sharing overlay equally)
+                    card_rect = slot_rect.inflate(200, 80)  # Larger card for pagination layout
                     pg.draw.rect(screen, (42, 42, 56), card_rect, border_radius=8)
                     pg.draw.rect(screen, (90, 150, 210), card_rect, 2, border_radius=8)
                     if i == self.selected_monster_index:
@@ -1000,7 +1048,7 @@ class GameScene(Scene):
                     # Name
                     name_surf = small_font.render(monster_data["name"], True, (240, 240, 240))
                     name_x = card_rect.x + 10
-                    name_y = card_rect.y + card_rect.height - 25
+                    name_y = card_rect.y + card_rect.height - 40
                     screen.blit(name_surf, (name_x, name_y))
 
                     # HP bar
@@ -1018,10 +1066,10 @@ class GameScene(Scene):
                     screen.blit(element_text, (card_rect.x + 10, card_rect.y + 10))
 
                     # ATK/DEF in bottom right
-                    atk_text = small_font.render(f"ATK{monster_data.get('attack', 10)}", True, (255, 230, 120))
-                    def_text = small_font.render(f"DEF{monster_data.get('defense', 0)}", True, (180, 255, 180))
-                    screen.blit(atk_text, (card_rect.x + card_rect.width - 80, card_rect.y + card_rect.height - 40))
-                    screen.blit(def_text, (card_rect.x + card_rect.width - 80, card_rect.y + card_rect.height - 20))
+                    atk_text = small_font.render(f"ATK {monster_data.get('attack', 10)}", True, (255, 230, 120))
+                    def_text = small_font.render(f"DEF {monster_data.get('defense', 0)}", True, (180, 255, 180))
+                    screen.blit(atk_text, (card_rect.x + card_rect.width - 300, card_rect.y + card_rect.height - 120))
+                    screen.blit(def_text, (card_rect.x + card_rect.width - 300, card_rect.y + card_rect.height - 90))
 
                 else:
                     # Empty slot - draw placeholder
@@ -1047,14 +1095,8 @@ class GameScene(Scene):
                     label_y = ev_rect.y + (ev_rect.height - label.get_height()) // 2
                     screen.blit(label, (label_x, label_y))
 
-            # Items section
-            items_start_y = layout["items_start_y"]
+            # Items section (positioned between Prev/Next buttons at bottom)
             items_list = self.game_manager.bag.items
-            
-            # Only draw items header if there are items to show
-            if items_list and len(layout["item_slots"]) > 0:
-                items_header_surf = self.ui_font.render("Items:", True, (220, 240, 255))
-                screen.blit(items_header_surf, (start_x, items_start_y - 35))
             
             for entry in layout["item_slots"]:
                 i = entry["index"]
@@ -1068,20 +1110,30 @@ class GameScene(Scene):
                 
                 item_rect = entry["rect"]
                 
-                # Item background with hover effect
+                # Item background with hover effect (check with offset to match drawing)
                 item_name = item.get("name", "Unknown")
-                is_hovered = item_rect.collidepoint(input_manager.mouse_pos)
-                bg_color = (52, 52, 66) if is_hovered else (42, 42, 56)
-                border_color = (150, 200, 255) if is_hovered else (90, 150, 210)
+                adjusted_rect = item_rect.move(0, -50)
+                is_hovered = adjusted_rect.collidepoint(input_manager.mouse_pos)
+                # Only show hover effect for Heal Potion (usable in backpack)
+                is_usable = item_name in ("Heal Potion", "Potion")
+                if is_hovered and is_usable:
+                    bg_color = (52, 52, 66)
+                    border_color = (150, 200, 255)
+                elif not is_usable:
+                    bg_color = (30, 30, 40)  # Darker for battle-only items
+                    border_color = (60, 60, 70)
+                else:
+                    bg_color = (42, 42, 56)
+                    border_color = (90, 150, 210)
                 
-                pg.draw.rect(screen, bg_color, item_rect, border_radius=6)
-                pg.draw.rect(screen, border_color, item_rect, 2, border_radius=6)
+                pg.draw.rect(screen, bg_color, item_rect.move(0, -50), border_radius=6)
+                pg.draw.rect(screen, border_color, item_rect.move(0, -50), 2, border_radius=6)
                 
                 # Item sprite
                 try:
                     item_sprite = self.load_sprite(item.get("sprite_path", ""), 50)
                     sprite_x = item_rect.x + (item_rect.width - 50) // 2
-                    sprite_y = item_rect.y + 5
+                    sprite_y = item_rect.y - 50
                     screen.blit(item_sprite, (sprite_x, sprite_y))
                 except:
                     # Fallback if sprite fails to load
@@ -1089,27 +1141,62 @@ class GameScene(Scene):
                 
                 # Item name (truncate if too long)
                 display_name = item_name[:12] if len(item_name) > 12 else item_name
-                name_surf = small_font.render(display_name, True, (240, 240, 240))
+                name_surf = item_font.render(display_name, True, (240, 240, 240))
                 item_count = item.get("count", 0)
-                count_surf = small_font.render(f"x{item_count}", True, (255, 230, 120))
+                count_surf = item_font.render(f"x{item_count}", True, (255, 230, 120))
                 
                 # Center the text
                 name_x = item_rect.x + (item_rect.width - name_surf.get_width()) // 2
-                name_y = item_rect.y + item_rect.height - 25
+                name_y = item_rect.y + item_rect.height - 50
                 screen.blit(name_surf, (name_x, name_y))
                 
                 count_x = item_rect.x + (item_rect.width - count_surf.get_width()) // 2
-                count_y = item_rect.y + item_rect.height - 10
+                count_y = item_rect.y + item_rect.height - 60
                 screen.blit(count_surf, (count_x, count_y))
 
-            # Footer hint - split into two lines to fit within overlay
+            # Pagination info and buttons (similar to switch menu in fight_scene.py)
+            monsters_per_page = 2
+            total_pages = (len(monsters_list) + monsters_per_page - 1) // monsters_per_page if monsters_list else 1
+            current_page = (self.backpack_page_offset // monsters_per_page) + 1
+            
+            # Page indicator
+            page_text = f"Page {current_page}/{total_pages}"
+            page_surface = self.ui_font.render(page_text, True, (200, 220, 255))
+            page_x = backpack_overlay_x + 20
+            page_y = backpack_overlay_y + backpack_overlay_height - 95
+            screen.blit(page_surface, (page_x, page_y))
+            
+            # Previous/Next buttons
+            if total_pages > 1:
+                btn_width = 100
+                btn_height = 32
+                btn_y = page_y + 25
+                
+                # Previous button
+                prev_enabled = self.backpack_page_offset > 0
+                prev_color = (80, 150, 200) if prev_enabled else (50, 50, 60)
+                prev_rect = pg.Rect(backpack_overlay_x + 20, btn_y, btn_width, btn_height)
+                pg.draw.rect(screen, prev_color, prev_rect, border_radius=6)
+                prev_text = self.ui_font.render("◀ Prev", True, (255, 255, 255) if prev_enabled else (120, 120, 120))
+                prev_text_x = prev_rect.x + (btn_width - prev_text.get_width()) // 2
+                prev_text_y = prev_rect.y + (btn_height - prev_text.get_height()) // 2
+                screen.blit(prev_text, (prev_text_x, prev_text_y))
+                
+                # Next button
+                next_enabled = self.backpack_page_offset + monsters_per_page < len(monsters_list)
+                next_color = (80, 150, 200) if next_enabled else (50, 50, 60)
+                next_rect = pg.Rect(backpack_overlay_x + backpack_overlay_width - btn_width - 20, btn_y, btn_width, btn_height)
+                pg.draw.rect(screen, next_color, next_rect, border_radius=6)
+                next_text = self.ui_font.render("Next ▶", True, (255, 255, 255) if next_enabled else (120, 120, 120))
+                next_text_x = next_rect.x + (btn_width - next_text.get_width()) // 2
+                next_text_y = next_rect.y + (btn_height - next_text.get_height()) // 2
+                screen.blit(next_text, (next_text_x, next_text_y))
+
+            # Footer hint
             hint_font = pg.font.Font(None, 24)
-            hint_line1 = hint_font.render("Click Pokemon to select | Click Evolve when ready", True, (200, 220, 240))
-            hint_line2 = hint_font.render("Click items to use them", True, (200, 220, 240))
-            hint_y1 = backpack_overlay_y + backpack_overlay_height - 32
-            hint_y2 = backpack_overlay_y + backpack_overlay_height - 12
-            screen.blit(hint_line1, (start_x + 5, hint_y1))
-            screen.blit(hint_line2, (start_x + 5, hint_y2))
+            hint_text = hint_font.render("Click Pokemon to select | Click Evolve when ready", True, (200, 220, 240))
+            hint_y = backpack_overlay_y + backpack_overlay_height - 30
+            screen.blit(hint_text, (start_x-100 , hint_y))
             self.backpack_overlay_close_button.draw(screen)
 
         elif self.shop_overlay_visible:

@@ -54,8 +54,8 @@ class FightScene(Scene):
         self.bottom_banner = pg.transform.scale(bottom_banner_image, (banner_width, banner_height))
         
         # Top banners - load separate images for left and right
-        top_banner_width = 400  # Width for top banners
-        top_banner_height = 150  # Height for top banners
+        top_banner_width = 500  # Width for top banners (increased for more info)
+        top_banner_height = 190  # Height for top banners (increased for more info)
         
         # Left top banner
         left_banner_path = "UI/raw/UI_Flat_Banner04a.png"
@@ -135,6 +135,7 @@ class FightScene(Scene):
         
         # Font for monster info (smaller than button font)
         self.monster_info_font = resource_manager.get_font("Minecraft.ttf", 24)
+        self.item_menu_font = resource_manager.get_font("Minecraft.ttf", 18)  # Smaller font for item menu
         
         # Track current active monsters (first monster in bag is active by default)
         self.current_player_monster_index: int = 0
@@ -168,6 +169,8 @@ class FightScene(Scene):
         self.player_attack_timer: float = 0.0
         self.enemy_attack_timer: float = 0.0
         self.float_texts: list[dict] = []
+        # Snapshot of player's monsters before battle (for temporary potion effects)
+        self._pre_battle_monsters: list[dict] | None = None
         
         # Element relationships: Water > Fire > Grass > Water (triangle)
         # Water is strong against Fire (Water damage is stronger, Fire defense is weaker)
@@ -249,7 +252,6 @@ class FightScene(Scene):
         if item_name == "Strength Potion":
             monster["bonus_attack"] = monster.get("bonus_attack", 0) + 5
             monster["attack"] = monster.get("attack", monster.get("damage", 10))
-            monster["level"] = monster.get("level", 1) + 1
             return True, 0, 5, 0
         if item_name == "Defense Potion":
             monster["bonus_defense"] = monster.get("bonus_defense", 0) + 4
@@ -462,6 +464,15 @@ class FightScene(Scene):
         self.show_welcome = True
         self._normalize_monsters_for_battle()
         
+        # Capture pre-battle state so potion effects are temporary
+        if self.game_manager and self.game_manager.bag:
+            try:
+                self._pre_battle_monsters = copy.deepcopy(self.game_manager.bag.monsters)
+                Logger.info("Captured pre-battle monster state for temporary potion effects")
+            except Exception as e:
+                Logger.warning(f"Failed to snapshot pre-battle state: {e}")
+                self._pre_battle_monsters = None
+        
         # Reset turn system - player goes first
         self.is_player_turn = True
         self.waiting_for_enemy_attack = False
@@ -517,26 +528,59 @@ class FightScene(Scene):
     @override
     def exit(self) -> None:
         Logger.info("Exiting Fight Scene")
+        # Revert temporary potion effects, but keep HP as it ended in battle
+        if self._pre_battle_monsters is not None and self.game_manager and self.game_manager.bag:
+            try:
+                current = self.game_manager.bag.monsters
+                # Restore per-monster fields from snapshot when indices match, excluding HP
+                for i in range(min(len(current), len(self._pre_battle_monsters))):
+                    baseline = self._pre_battle_monsters[i]
+                    monster = current[i]
+                    # Restore potion-affected stats but preserve battle-earned level ups
+                    post_battle_level = monster.get("level", 1)
+                    for key in ("level", "attack", "defense", "bonus_attack", "bonus_defense"):
+                        if key in baseline:
+                            monster[key] = baseline[key]
+                    # Restore the post-battle level (from victory rewards)
+                    if post_battle_level > baseline.get("level", 1):
+                        monster["level"] = post_battle_level
+                Logger.info("Cleared temporary potion buffs; preserved battle HP")
+            except Exception as e:
+                Logger.warning(f"Failed to partially restore pre-battle stats: {e}")
+            finally:
+                # Clear snapshot to avoid leaking across fights
+                self._pre_battle_monsters = None
         sound_manager.play_bgm("The HU - Wolf Totem (Official Music Video) [jM8dCGIm6yc].mp3")
 
     def end_battle(self):
-        # If player won, replace the enemy trainer's pokemon with a new random one
-        if self.player_won and self.current_enemy_trainer:
-            # Get available pokemon list
-            from src.scenes.catch_pokemon import CatchPokemonScene
-            available_pokemon = CatchPokemonScene.available_pokemon
+        # If player won, give rewards: 500 coins and level up winning pokemon
+        if self.player_won:
+            if self.game_manager and self.game_manager.bag:
+                # Award 500 coins
+                self.game_manager.bag.add_coins(500)
+                Logger.info("Battle won! Earned 500 coins")
+                
+                # Level up the winning pokemon
+                monsters = self.game_manager.bag.monsters
+                if monsters and self.current_player_monster_index < len(monsters):
+                    winner = monsters[self.current_player_monster_index]
+                    winner["level"] = winner.get("level", 1) + 1
+                    Logger.info(f"{winner['name']} leveled up to {winner['level']}!")
             
-            # Get all trainers on current map to check which pokemon are already used
-            game_scene = scene_manager._scenes.get("game")
-            if game_scene and hasattr(game_scene, "game_manager"):
-                all_trainers = game_scene.game_manager.current_enemy_trainers
-                used_names = {t.monster["name"] for t in all_trainers if t.monster and t != self.current_enemy_trainer}
-            else:
-                used_names = set()
-            
-            # Assign a new random pokemon to this trainer
-            self.current_enemy_trainer.assign_random_monster(available_pokemon, used_names)
-            Logger.info(f"Enemy trainer's pokemon replaced with {self.current_enemy_trainer.monster['name']}")
+            # Replace enemy trainer's pokemon with a new random one
+            if self.current_enemy_trainer:
+                from src.scenes.catch_pokemon import CatchPokemonScene
+                available_pokemon = CatchPokemonScene.available_pokemon
+                
+                game_scene = scene_manager._scenes.get("game")
+                if game_scene and hasattr(game_scene, "game_manager"):
+                    all_trainers = game_scene.game_manager.current_enemy_trainers
+                    used_names = {t.monster["name"] for t in all_trainers if t.monster and t != self.current_enemy_trainer}
+                else:
+                    used_names = set()
+                
+                self.current_enemy_trainer.assign_random_monster(available_pokemon, used_names)
+                Logger.info(f"Enemy trainer's pokemon replaced with {self.current_enemy_trainer.monster['name']}")
         
         scene_manager.change_scene("game")
 
@@ -780,8 +824,8 @@ class FightScene(Scene):
         monster = monsters[self.current_player_monster_index]
         
         # Position on left banner (top-left corner)
-        banner_x = 10
-        banner_y = 10
+        banner_x = 30
+        banner_y = 40
         
         # 1. Draw monster sprite (small size for banner)
         sprite_size = 80
@@ -825,8 +869,8 @@ class FightScene(Scene):
     def draw_enemy_monster_info(self, screen: pg.Surface) -> None:
         """Draw enemy's current monster info on the right top banner"""
         # Position on right banner (top-right corner, aligned right)
-        banner_x = GameSettings.SCREEN_WIDTH - self.top_banner_width + 10
-        banner_y = 10
+        banner_x = GameSettings.SCREEN_WIDTH - self.top_banner_width - 150
+        banner_y = 40
         
         # Use enemy_monster data if available, otherwise show placeholder
         if not self.enemy_monster:
@@ -840,21 +884,28 @@ class FightScene(Scene):
             enemy_hp = self.enemy_monster["hp"]
             enemy_max_hp = self.enemy_monster["max_hp"]
         
-        # 1. Draw enemy monster name (right-aligned)
+        # 1. Draw enemy monster sprite (small size for banner)
+        if self.enemy_monster:
+            sprite_size = 80
+            enemy_sprite = self.load_sprite(self.enemy_monster.get("sprite_path", "menu_sprites/menusprite1.png"), sprite_size)
+            sprite_x = GameSettings.SCREEN_WIDTH - sprite_size - 50
+            screen.blit(enemy_sprite, (sprite_x, banner_y))
+        
+        # 2. Draw enemy monster name (right-aligned, positioned left of sprite)
         name_text = self.monster_info_font.render(enemy_name, True, (0, 0, 0))
-        name_x = GameSettings.SCREEN_WIDTH - name_text.get_width() - 10
+        name_x = GameSettings.SCREEN_WIDTH - name_text.get_width() - 150
         screen.blit(name_text, (name_x, banner_y))
         
-        # 2. Draw level (right-aligned)
+        # 3. Draw level (right-aligned, positioned left of sprite)
         level_text = self.monster_info_font.render(f"Lv.{enemy_level}", True, (0, 0, 0))
-        level_x = GameSettings.SCREEN_WIDTH - level_text.get_width() - 10
+        level_x = GameSettings.SCREEN_WIDTH - level_text.get_width() - 150
         screen.blit(level_text, (level_x, banner_y + 25))
         
-        # 3. Draw HP bar (right-aligned)
+        # 4. Draw HP bar (right-aligned, positioned left of sprite)
         hp_ratio = enemy_hp / enemy_max_hp
         bar_width = 200
         bar_height = 12
-        bar_x = GameSettings.SCREEN_WIDTH - bar_width - 10
+        bar_x = GameSettings.SCREEN_WIDTH - bar_width - 150
         bar_y = banner_y + 50
         
         # HP bar background
@@ -863,19 +914,19 @@ class FightScene(Scene):
         hp_color = (0, 255, 0) if hp_ratio > 0.5 else (255, 200, 0) if hp_ratio > 0.25 else (255, 0, 0)
         pg.draw.rect(screen, hp_color, (bar_x + 2, bar_y + 2, int((bar_width - 4) * hp_ratio), bar_height - 4))
         
-        # 4. Draw HP text (right-aligned)
+        # 5. Draw HP text (right-aligned, positioned left of sprite)
         hp_text = f"HP: {enemy_hp}/{enemy_max_hp}"
         hp_surface = self.monster_info_font.render(hp_text, True, (0, 0, 0))
-        hp_text_x = GameSettings.SCREEN_WIDTH - hp_surface.get_width() - 10
+        hp_text_x = GameSettings.SCREEN_WIDTH - hp_surface.get_width() - 150
         screen.blit(hp_surface, (hp_text_x, bar_y + bar_height + 5))
         
-        # 5. Show enemy element and stats (right-aligned)
+        # 6. Show enemy element and stats (right-aligned, positioned left of sprite)
         enemy_element = self.enemy_monster.get("element", "Neutral") if self.enemy_monster else "Neutral"
         enemy_attack = self.enemy_monster.get("attack", self.enemy_monster.get("damage", 0)) if self.enemy_monster else 0
         enemy_defense = self.enemy_monster.get("defense", 0) if self.enemy_monster else 0
         stats_text = f"Elem:{enemy_element}  ATK:{enemy_attack}  DEF:{enemy_defense}"
         stats_surface = self.monster_info_font.render(stats_text, True, (0, 0, 0))
-        stats_x = GameSettings.SCREEN_WIDTH - stats_surface.get_width() - 10
+        stats_x = GameSettings.SCREEN_WIDTH - stats_surface.get_width() - 150
         screen.blit(stats_surface, (stats_x, bar_y + bar_height + 25))
     
     def draw_item_menu(self, screen: pg.Surface) -> None:
@@ -921,8 +972,8 @@ class FightScene(Scene):
             screen.blit(sprite, (item_rect.x + 8, item_rect.y + (row_h - icon_size) // 2))
             
             # Name and count
-            name_text = self.monster_info_font.render(item["name"], True, (240, 240, 240))
-            count_text = self.monster_info_font.render(f"x{item['count']}", True, (180, 240, 255))
+            name_text = self.item_menu_font.render(item["name"], True, (240, 240, 240))
+            count_text = self.item_menu_font.render(f"x{item['count']}", True, (180, 240, 255))
             screen.blit(name_text, (item_rect.x + 8 + icon_size + 10, item_rect.y + 6))
             screen.blit(count_text, (item_rect.right - count_text.get_width() - 12, item_rect.y + 6))
             
@@ -930,12 +981,12 @@ class FightScene(Scene):
             effect_lookup = {
                 "Heal Potion": "+40 HP",
                 "Potion": "+40 HP",
-                "Strength Potion": "+5 ATK & +1 LV",
+                "Strength Potion": "+5 ATK",
                 "Defense Potion": "+4 DEF",
                 "Pokeball": "Catch chance",
             }
             effect = effect_lookup.get(item["name"], "Use in battle")
-            effect_surface = self.monster_info_font.render(effect, True, (170, 210, 240))
+            effect_surface = self.item_menu_font.render(effect, True, (170, 210, 240))
             screen.blit(effect_surface, (item_rect.x + 8 + icon_size + 10, item_rect.y + 26))
         
         # Show general hint
@@ -944,7 +995,7 @@ class FightScene(Scene):
             "Press ESC to close",
         ]
         for i, text in enumerate(hint_lines):
-            hint_surface = self.monster_info_font.render(text, True, (150, 220, 255))
+            hint_surface = self.item_menu_font.render(text, True, (150, 220, 255))
             screen.blit(hint_surface, (menu_x + 20, menu_y + menu_height - 60 + i * 22))
     
     def _handle_item_menu_click(self) -> None:
@@ -989,7 +1040,7 @@ class FightScene(Scene):
         title_x = menu_x + (menu_width - title_text.get_width()) // 2
         screen.blit(title_text, (title_x, menu_y + 12))
         
-        start_y = menu_y + 70
+        start_y = menu_y + 50
         sprite_size = 56
         row_h = 78
         visible_monsters = monsters[self.switch_scroll_offset:self.switch_scroll_offset + 4]
@@ -1021,7 +1072,7 @@ class FightScene(Scene):
         # Page indicator
         page_text = f"Page {current_page}/{total_pages}"
         page_surface = self.monster_info_font.render(page_text, True, (200, 220, 255))
-        screen.blit(page_surface, (menu_x + 18, menu_y + menu_height - 60))
+        screen.blit(page_surface, (menu_x + 18, menu_y + menu_height - 75))
         
         # Previous/Next buttons
         if total_pages > 1:
