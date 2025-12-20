@@ -51,7 +51,8 @@ class Player(Entity):
             self.anim.switch("up")
 
         diagnola_length = math.sqrt(dis.x**2 + dis.y**2)
-        if diagnola_length > 0:
+        is_moving = diagnola_length > 0
+        if is_moving:
             dis.x /= diagnola_length
             dis.y /= diagnola_length
 
@@ -60,12 +61,13 @@ class Player(Entity):
         on_ice = self.game_manager.current_map.is_on_ice(player_rect)
         speed_multiplier = 1.5 if on_ice else 1.0
 
-        self.position.x += dis.x * self.speed * speed_multiplier * dt
-        if self.game_manager.check_collision(pg.Rect(self.position.x, self.position.y, GameSettings.TILE_SIZE, GameSettings.TILE_SIZE)):
-            self.position.x = Entity._snap_to_grid(self.position.x)
-        self.position.y += dis.y * self.speed * speed_multiplier * dt
-        if(self.game_manager.current_map.check_collision(pg.Rect(self.position.x, self.position.y, GameSettings.TILE_SIZE, GameSettings.TILE_SIZE))):
-            self.position.y = Entity._snap_to_grid(self.position.y)
+        if is_moving:
+            self.position.x += dis.x * self.speed * speed_multiplier * dt
+            if self.game_manager.check_collision(pg.Rect(self.position.x, self.position.y, GameSettings.TILE_SIZE, GameSettings.TILE_SIZE)):
+                self.position.x = Entity._snap_to_grid(self.position.x)
+            self.position.y += dis.y * self.speed * speed_multiplier * dt
+            if(self.game_manager.current_map.check_collision(pg.Rect(self.position.x, self.position.y, GameSettings.TILE_SIZE, GameSettings.TILE_SIZE))):
+                self.position.y = Entity._snap_to_grid(self.position.y)
         '''
         [TODO HACKATHON 4]
         Check if there is collision, if so try to make the movement smooth
@@ -89,7 +91,11 @@ class Player(Entity):
                 
         super().update(dt)
         self.anim.update_pos(self.position)
-        self.anim.update(dt)
+        # Only update animation if player is actually moving
+        if is_moving or self.auto_moving:
+            self.anim.update(dt)
+        else:
+            self.anim.accumulator = 0  # Hold first frame when idle
 
     @override
     def draw(self, screen: pg.Surface, camera: PositionCamera) -> None:

@@ -15,8 +15,9 @@ from src.interface.components.slider import Slider
 from src.data.shop_inventory import DEFAULT_SHOP_ITEMS, ShopItem
 from src.utils.definition import Item
 from src.sprites import Animation
+from src.entities.evolver_npc import EvolverNPC
 from typing import override, Dict, Tuple
-# from src.interface.components.chat_overlay import ChatOverlay
+from src.interface.components.chat_overlay import ChatOverlay
 
 class GameScene(Scene):
     game_manager: GameManager
@@ -102,15 +103,27 @@ class GameScene(Scene):
         # Online Manager
         if GameSettings.IS_ONLINE:
             self.online_manager = OnlineManager()
-            # self.chat_overlay = ChatOverlay(
-            #     send_callback=..., <- send chat method
-            #     get_messages=..., <- get chat messages method
-            # )
+            from src.interface.components import ChatOverlay
+            self.chat_overlay = ChatOverlay(
+                send_callback=lambda text: self.online_manager.send_chat(text),
+                get_messages_callback=lambda limit: self.online_manager.get_recent_chat(limit)
+            )
         else:
             self.online_manager = None
+            self.chat_overlay = None
         self.remote_sprites: dict[int, Animation] = {}
-        self._chat_bubbles: Dict[int, Tuple[str, str]] = {}
+        self._chat_bubbles: Dict[int, Tuple[str, float]] = {}  # player_id -> (message, timestamp)
         self._last_chat_id_seen = 0
+        self._speech_bubble_duration = 7.0  # Show speech bubbles for 5 seconds
+        self._last_dt: float = 0.0  # Store dt for use in draw method
+        
+        # Chat notification bell
+        self._chat_notification_visible = False
+        self._chat_notification_timer = 0.0
+        self._chat_notification_duration = 5.0  # Show for 5 seconds
+        self._chat_bell_sprite: pg.Surface | None = None
+        self._chat_bell_shaking_sprite: pg.Surface | None = None
+        self._last_chat_message_id = 0  # Track last seen message ID
         
         # Track the current enemy trainer in battle
         self.current_battle_trainer = None
@@ -340,84 +353,171 @@ class GameScene(Scene):
                     return
             bag_items.append({"name": name, "count": count, "sprite_path": sprite})
         _ensure_item("Heal Potion", "ingame_ui/potion.png")
-        _ensure_item("Strength Potion", "ingame_ui/baricon5.png")
-        _ensure_item("Defense Potion", "ingame_ui/baricon6.png")
-    
+        _ensure_item("Strength Potion", "ingame_ui/potion.png")
+        _ensure_item("Defense Potion", "ingame_ui/potion.png")
+
     def _rebuild_backpack_layout(self) -> dict:
         """Compute slot rectangles for monsters and items to keep drawing/interaction in sync."""
-        ITEM_SLOT_SIZE = 64
-        ITEM_PADDING = 20
-        MONSTER_COLUMNS = 2
-        ITEM_COLUMNS = 5
-        start_x = self.backpack_overlay_x + ITEM_PADDING
-        start_y = self.backpack_overlay_y + ITEM_PADDING + 70
+        # Use the overlay dimensions for proper bounds
+        overlay_width = 740
+        overlay_height = 460
+        overlay_x = (GameSettings.SCREEN_WIDTH - overlay_width) // 2
+        overlay_y = (GameSettings.SCREEN_HEIGHT - overlay_height) // 2
+
+        # Create a simple 2x3 grid for 6 Pokemon slots
+        PADDING = 15  # Reduced padding
+        MONSTER_SLOT_SIZE = 85  # Slightly larger slots for better visibility
+        COLUMNS = 2
+        ROWS = 3
+
+        # Calculate available space for the grid (leave more room for header/footer/items)
+        available_width = overlay_width - 2 * PADDING
+        available_height = overlay_height - 2 * PADDING - 180  # Space for header, items section, and footer
+
+        # Calculate spacing between slots (reduce vertical spacing significantly)
+        slot_spacing_x = max(20, (available_width - (COLUMNS * MONSTER_SLOT_SIZE)) // (COLUMNS - 1)) if COLUMNS > 1 else 0
+        slot_spacing_y = max(5, (available_height - (ROWS * MONSTER_SLOT_SIZE)) // (ROWS - 1)) if ROWS > 1 else 0  # Reduced from 15 to 5
+
+        # If spacing is too large, reduce slot size slightly
+        if slot_spacing_y > 40:
+            MONSTER_SLOT_SIZE = 75
+            slot_spacing_x = max(15, (available_width - (COLUMNS * MONSTER_SLOT_SIZE)) // (COLUMNS - 1))
+            slot_spacing_y = max(30, (available_height - (ROWS * MONSTER_SLOT_SIZE)) // (ROWS - 1))
+
+        # Start position for the grid (center it better)
+        start_x = overlay_x + PADDING + 10
+        start_y = overlay_y + PADDING + 50  # Space for header
+
         layout = {
             "monster_slots": [],
-            "item_slots": [],
+            "item_slots": [],  # Restore items section
             "evolve_buttons": [],
-            "ITEM_SLOT_SIZE": ITEM_SLOT_SIZE,
-            "ITEM_PADDING": ITEM_PADDING,
+            "ITEM_SLOT_SIZE": MONSTER_SLOT_SIZE,  # Use the actual slot size
+            "ITEM_PADDING": PADDING,
             "start_x": start_x,
             "start_y": start_y,
         }
+
         monsters_list = self.game_manager.bag.monsters
         if monsters_list:
             self.selected_monster_index = min(self.selected_monster_index, len(monsters_list) - 1)
-        # Only show up to 6 monsters (team cap)
-        for i, _ in enumerate(monsters_list[:6]):
-            column_width = ITEM_SLOT_SIZE + ITEM_PADDING + 220 + ITEM_PADDING
-            slot_x = start_x + (i % MONSTER_COLUMNS) * column_width
-            slot_y = start_y + (i // MONSTER_COLUMNS) * (ITEM_SLOT_SIZE + ITEM_PADDING * 3 + 30)
-            slot_rect = pg.Rect(slot_x, slot_y, ITEM_SLOT_SIZE, ITEM_SLOT_SIZE)
+
+        # Create 6 equally spaced slots in a 2x3 grid
+        for i in range(6):  # Always show exactly 6 slots
+            col = i % COLUMNS
+            row = i // COLUMNS
+
+            slot_x = start_x + col * (MONSTER_SLOT_SIZE + slot_spacing_x)
+            slot_y = start_y + row * (MONSTER_SLOT_SIZE + slot_spacing_y)
+
+            # Ensure slots stay within overlay bounds with extra safety margin
+            max_x = overlay_x + overlay_width - MONSTER_SLOT_SIZE - PADDING - 20  # Extra margin for evolve button
+            max_y = overlay_y + overlay_height - MONSTER_SLOT_SIZE - PADDING - 120  # Leave space for items and footer
+            
+            slot_x = min(slot_x, max_x)
+            slot_y = min(slot_y, max_y)
+
+            slot_rect = pg.Rect(slot_x, slot_y, MONSTER_SLOT_SIZE, MONSTER_SLOT_SIZE)
             layout["monster_slots"].append({"rect": slot_rect, "index": i})
-            evolve_rect = pg.Rect(slot_x + ITEM_SLOT_SIZE + 120, slot_y + 34, 90, 26)
-            layout["evolve_buttons"].append({"rect": evolve_rect, "index": i})
-        # Fixed items position: always place items after max possible monster rows (3 rows for 6 monsters)
-        max_monster_rows = 3  # Maximum rows for 6 monsters in 2 columns
-        items_start_y = start_y + max_monster_rows * (ITEM_SLOT_SIZE + ITEM_PADDING * 3 + 30) -50
-        for j, _ in enumerate(self.game_manager.bag.items):
-            slot_x = start_x + (j % ITEM_COLUMNS) * (ITEM_SLOT_SIZE + ITEM_PADDING)
-            slot_y = items_start_y + (j // ITEM_COLUMNS) * (ITEM_SLOT_SIZE + ITEM_PADDING)
-            slot_rect = pg.Rect(slot_x, slot_y, ITEM_SLOT_SIZE, ITEM_SLOT_SIZE)
-            layout["item_slots"].append({"rect": slot_rect, "index": j})
+
+            # Position evolve button relative to the slot (keep it compact)
+            evolve_button_x = min(slot_x + MONSTER_SLOT_SIZE + 5, overlay_x + overlay_width - 95)
+            evolve_button_y = slot_y + MONSTER_SLOT_SIZE // 2 - 13
+            ev_rect = pg.Rect(evolve_button_x, evolve_button_y, 90, 26)
+            layout["evolve_buttons"].append({"rect": ev_rect, "index": i})
+
+        # Add items section at fixed position near bottom of overlay (not dependent on monsters)
+        # Position items at a fixed location from the bottom of the overlay
+        footer_height = 35  # Space for footer text
+        item_slot_size = 55  # Item slot size (slightly smaller)
+        item_row_height = item_slot_size + 20  # Height per row including text spacing
+        
+        # Calculate fixed position: always at bottom, leaves room for footer
+        # This keeps items in same place regardless of how many pokemon are shown
+        items_start_y = overlay_y + overlay_height - footer_height - item_row_height + 5  # Added 5px to move items down
         layout["items_start_y"] = items_start_y
+        
+        items_list = self.game_manager.bag.items
+        ITEM_COLUMNS = 4  # Items in a row
+        item_spacing = 12
+        
+        # Calculate max y position for items (must fit before footer)
+        max_item_y = overlay_y + overlay_height - footer_height - item_slot_size - 20
+        
+        item_slot_index = 0
+        for i, item in enumerate(items_list):
+            if item.get("count", 0) <= 0:
+                continue  # Skip items with 0 count
+                
+            col = item_slot_index % ITEM_COLUMNS
+            row = item_slot_index // ITEM_COLUMNS
+            
+            item_x = start_x + col * (item_slot_size + item_spacing)
+            item_y = items_start_y + row * (item_slot_size + item_spacing + 25)  # Extra space for text (25px)
+            
+            # Ensure items stay within overlay bounds
+            if item_y > max_item_y:
+                break  # Stop if we run out of space
+                
+            item_rect = pg.Rect(item_x, item_y, item_slot_size, item_slot_size)
+            layout["item_slots"].append({"rect": item_rect, "index": i})  # Store original index
+            item_slot_index += 1
+        
+        # Debug: Log item positions
+        if len(layout["item_slots"]) > 0:
+            Logger.info(f"Items section: start_y={items_start_y}, max_y={max_item_y}, items_count={len(layout['item_slots'])}")
+
         self._backpack_layout = layout
         return layout
     
     def _can_evolve(self, monster_index: int) -> bool:
+        """Check if a monster can evolve based on evolution chains."""
+        from src.data.evolution_chains import get_evolution_data
         monsters = self.game_manager.bag.monsters
         if not (0 <= monster_index < len(monsters)):
             return False
         monster = monsters[monster_index]
-        evo = monster.get("evolution")
-        if not evo or monster.get("stage", 1) >= 2:
+        sprite_path = monster.get("sprite_path", "")
+        
+        # Check evolution chain
+        evo_data = get_evolution_data(sprite_path)
+        if not evo_data:
             return False
-        required_level = evo.get("level_requirement", monster.get("level", 1) + 1)
+        
+        # Check level requirement
+        required_level = evo_data.get("level_requirement", monster.get("level", 1) + 1)
         return monster.get("level", 1) >= required_level
     
     def _evolve_monster(self, monster_index: int) -> None:
-        """Apply evolution stats and sprite change when requirements are met."""
+        """Apply evolution stats and sprite change when requirements are met using evolution chains."""
+        from src.data.evolution_chains import get_evolution_data
         monsters = self.game_manager.bag.monsters
         if not (0 <= monster_index < len(monsters)):
             return
         monster = monsters[monster_index]
-        evo = monster.get("evolution")
-        if not evo:
+        sprite_path = monster.get("sprite_path", "")
+        
+        # Get evolution data from chain
+        evo_data = get_evolution_data(sprite_path)
+        if not evo_data:
             Logger.warning("No evolution data for this monster.")
             return
         if not self._can_evolve(monster_index):
             Logger.info("Level is too low to evolve this monster.")
             return
+        
+        # Apply evolution
+        old_name = monster.get("name", "Unknown")
         monster["stage"] = monster.get("stage", 1) + 1
-        monster["name"] = evo.get("name", monster["name"])
-        monster["sprite_path"] = evo.get("sprite_path", monster["sprite_path"])
-        monster["max_hp"] = monster.get("max_hp", monster.get("hp", 100)) + evo.get("hp_increase", 10)
-        monster["hp"] = monster["max_hp"]
-        monster["attack"] = monster.get("attack", monster.get("damage", 10)) + evo.get("attack_increase", 5)
-        monster["defense"] = monster.get("defense", 0) + evo.get("defense_increase", 3)
+        monster["name"] = evo_data.get("name", old_name)
+        monster["sprite_path"] = evo_data.get("next_sprite", sprite_path)
+        monster["max_hp"] = monster.get("max_hp", monster.get("hp", 100)) + evo_data.get("hp_increase", 10)
+        monster["hp"] = monster["max_hp"]  # Fully restore HP on evolution
+        monster["attack"] = monster.get("attack", monster.get("damage", 10)) + evo_data.get("attack_increase", 5)
+        monster["defense"] = monster.get("defense", 0) + evo_data.get("defense_increase", 3)
         monster.setdefault("bonus_attack", 0)
         monster.setdefault("bonus_defense", 0)
-        Logger.info(f"{monster['name']} evolved successfully!")
+        Logger.info(f"{old_name} evolved into {monster['name']} successfully!")
         # Persist immediately so progress is not lost
         self.game_manager.save("saves/game0.json")
     
@@ -445,24 +545,82 @@ class GameScene(Scene):
             return True, 0, 0, 4
         return False, 0, 0, 0
     
+    
+    def _draw_speech_bubble(self, screen: pg.Surface, camera: PositionCamera, position: Position, text: str) -> None:
+        """Draw a speech bubble above a player showing their chat message."""
+        # Transform world position to screen position
+        screen_pos = camera.transform_position(position)
+        bubble_x = screen_pos[0]
+        bubble_y = screen_pos[1] - GameSettings.TILE_SIZE - 10  # Above the player
+        
+        # Create font for speech bubble
+        bubble_font = resource_manager.get_font("Minecraft.ttf", 18)
+        
+        # Calculate text size and bubble dimensions
+        text_surf = bubble_font.render(text, True, (0, 0, 0))
+        padding = 8
+        bubble_width = text_surf.get_width() + padding * 2
+        bubble_height = text_surf.get_height() + padding * 2
+        
+        # Center bubble above player
+        bubble_x -= bubble_width // 2
+        
+        # Draw speech bubble background (white with border)
+        bubble_rect = pg.Rect(bubble_x, bubble_y, bubble_width, bubble_height)
+        pg.draw.rect(screen, (255, 255, 255), bubble_rect, border_radius=8)
+        pg.draw.rect(screen, (0, 0, 0), bubble_rect, 2, border_radius=8)
+        
+        # Draw speech bubble tail (pointing down to player)
+        tail_points = [
+            (bubble_x + bubble_width // 2 - 5, bubble_y + bubble_height),
+            (bubble_x + bubble_width // 2, bubble_y + bubble_height + 8),
+            (bubble_x + bubble_width // 2 + 5, bubble_y + bubble_height),
+        ]
+        pg.draw.polygon(screen, (255, 255, 255), tail_points)
+        pg.draw.polygon(screen, (0, 0, 0), tail_points, 2)
+        
+        # Draw text
+        text_x = bubble_x + padding
+        text_y = bubble_y + padding
+        screen.blit(text_surf, (text_x, text_y))
+    
     def _use_backpack_item(self, item_index: int) -> None:
         """Use an item from the backpack overlay on the selected monster."""
         items = self.game_manager.bag.items
         if not (0 <= item_index < len(items)):
+            Logger.warning(f"Invalid item index: {item_index}")
             return
+        
         monsters = self.game_manager.bag.monsters
         if not monsters:
+            Logger.warning("No monsters in bag to use item on.")
             return
-        monster = monsters[min(self.selected_monster_index, len(monsters) - 1)]
+        
+        # Get the selected monster
+        selected_idx = min(self.selected_monster_index, len(monsters) - 1)
+        monster = monsters[selected_idx]
         item = items[item_index]
+        
+        # Check if item has count
         if item.get("count", 0) <= 0:
-            Logger.warning("No more of this item left.")
+            Logger.warning(f"No more {item.get('name', 'item')} left.")
             return
-        applied, _, _, _ = self._apply_item_effect(monster, item.get("name", ""))
+        
+        # Apply item effect
+        item_name = item.get("name", "")
+        applied, heal_delta, atk_delta, def_delta = self._apply_item_effect(monster, item_name)
+        
         if not applied:
+            Logger.info(f"Could not apply {item_name}.")
             return
-        if self.game_manager.bag.remove_item(item["name"], 1):
-            Logger.info(f"Used {item['name']} on {monster['name']}.")
+        
+        # Remove item from bag
+        if self.game_manager.bag.remove_item(item_name, 1):
+            Logger.info(f"Used {item_name} on {monster['name']}.")
+            # Rebuild layout to update item counts
+            self._rebuild_backpack_layout()
+            # Save game state
+            self.game_manager.save("saves/game0.json")
 
     def toggle_backpack_overlay(self):     
         self.backpack_overlay_visible = not self.backpack_overlay_visible   
@@ -474,6 +632,27 @@ class GameScene(Scene):
         sound_manager.play_bgm("We Wish You a Merry Christmas with Lyrics _ Christmas Carol & Song.mp3")
         if self.online_manager:
             self.online_manager.enter()
+        
+        # Sync the mute state with the sound manager when re-entering the scene
+        self.toggle_audio_mute(sound_manager.is_muted)
+        
+        # Load chat notification bell images
+        try:
+            bell_path = "assets/images/notification/bell.png"
+            self._chat_bell_sprite = pg.image.load(bell_path).convert_alpha()
+            Logger.info(f"Loaded chat notification bell: {bell_path}")
+            # Try to load shaking bell if it exists
+            try:
+                shaking_bell_path = "assets/images/notification/bell_shaking.png"
+                self._chat_bell_shaking_sprite = pg.image.load(shaking_bell_path).convert_alpha()
+                Logger.info(f"Loaded shaking bell: {shaking_bell_path}")
+            except:
+                # If shaking bell doesn't exist, use regular bell
+                self._chat_bell_shaking_sprite = self._chat_bell_sprite
+        except Exception as e:
+            Logger.warning(f"Could not load chat notification bell: {e}")
+            self._chat_bell_sprite = None
+            self._chat_bell_shaking_sprite = None
         
     @override
     def exit(self) -> None:
@@ -503,13 +682,17 @@ class GameScene(Scene):
     
     @override
     def update(self, dt: float):
-        
+        self._last_dt = dt  # Store dt for use in draw method
 
+        # Check if chat is active - if so, block movement but allow UI scrolling
+        chat_active = self.chat_overlay and self.chat_overlay.input_active
+        
         # daraagiin map baigaag shalgah
         self.game_manager.try_switch_map()            
         
-        # Update player and other data
-        if self.game_manager.player:
+        # Update player and other data (skip if chat is active to prevent movement)
+        # But allow scrolling keys (UP/DOWN/W/S) to work for UI elements
+        if self.game_manager.player and not chat_active:
             player_rect = pg.Rect(
                 self.game_manager.player.position.x,
                 self.game_manager.player.position.y,
@@ -527,13 +710,15 @@ class GameScene(Scene):
                 scene_manager.change_scene("catch")
                 return            
             self.game_manager.player.update(dt)
-        for enemy in self.game_manager.current_enemy_trainers:
-            enemy.update(dt)
-        for seller in self.game_manager.current_sellers:
-            seller.update(dt)
-            # Check if seller is detected and player presses M
-            if seller.detected and input_manager.key_pressed(pg.K_m):
-                self.show_shop_overlay()
+        
+        # Skip other updates if chat is active
+        if not chat_active:
+            for enemy in self.game_manager.current_enemy_trainers:
+                enemy.update(dt)
+            for seller in self.game_manager.current_sellers:
+                seller.update(dt)
+            for evolver in self.game_manager.current_evolver_npcs:
+                evolver.update(dt)
         
         self.game_manager.bag.update(dt)
         #if input_manager.key_pressed(pg.K_b):
@@ -547,20 +732,24 @@ class GameScene(Scene):
             layout = self._rebuild_backpack_layout()
             if input_manager.mouse_pressed(1):
                 mouse_pos = input_manager.mouse_pos
-                # Select monster
+                # Select monster (only if slot has a Pokemon)
                 for entry in layout["monster_slots"]:
-                    if entry["rect"].collidepoint(mouse_pos):
+                    if entry["rect"].collidepoint(mouse_pos) and entry["index"] < len(self.game_manager.bag.monsters):
                         self.selected_monster_index = entry["index"]
                         break
                 # Trigger evolution if eligible
                 for entry in layout["evolve_buttons"]:
-                    if entry["rect"].collidepoint(mouse_pos) and self._can_evolve(entry["index"]):
+                    if entry["rect"].collidepoint(mouse_pos) and entry["index"] < len(self.game_manager.bag.monsters) and self._can_evolve(entry["index"]):
                         self._evolve_monster(entry["index"])
                         break
-                # Use items directly from backpack
+                # Use item if clicked
                 for entry in layout["item_slots"]:
                     if entry["rect"].collidepoint(mouse_pos):
-                        self._use_backpack_item(entry["index"])
+                        item_index = entry["index"]
+                        # Verify item still exists and has count
+                        items = self.game_manager.bag.items
+                        if item_index < len(items) and items[item_index].get("count", 0) > 0:
+                            self._use_backpack_item(item_index)
                         break
         if self.navigation_panel_visible:
             self._update_navigation_panel_input()
@@ -612,6 +801,63 @@ class GameScene(Scene):
                 direction=direction_name,
                 moving=moving
             )
+        
+        # Check if chat is active - if so, block other inputs
+        chat_active = self.chat_overlay and self.chat_overlay.input_active
+        
+        # Handle chat overlay toggle (C key) - only if chat is not active
+        if self.chat_overlay and input_manager.key_pressed(pg.K_c) and not chat_active:
+            self.chat_overlay.toggle()
+            # Hide notification when chat is opened
+            if self.chat_overlay.visible:
+                self._chat_notification_visible = False
+        
+        # Update chat overlay and track speech bubbles
+        if self.chat_overlay and self.online_manager:
+            self.chat_overlay.update(dt)
+            # Update speech bubbles - check for new messages and track them
+            recent_messages = self.online_manager.get_recent_chat(10)
+            current_time = time.time()
+            
+            # Check for new chat messages (not from self)
+            if self.online_manager and self.online_manager.player_id >= 0:
+                for msg in recent_messages:
+                    msg_id = int(msg.get("id", 0))
+                    player_id = int(msg.get("from", 0))
+                    # If this is a new message from another player, show notification
+                    if msg_id > self._last_chat_message_id and player_id != self.online_manager.player_id:
+                        if not self.chat_overlay or not self.chat_overlay.visible:  # Only show notification if chat is closed
+                            self._chat_notification_visible = True
+                            self._chat_notification_timer = 0.0
+                            Logger.info(f"New chat message from Player {player_id}, showing notification bell")
+                        # Always update the last seen message ID, regardless of chat visibility
+                        self._last_chat_message_id = max(self._last_chat_message_id, msg_id)
+                
+                for msg in recent_messages:
+                    player_id = msg.get("from", 0)
+                    msg_text = msg.get("text", "")
+                    msg_time = msg.get("ts", current_time)
+                    # Update or add speech bubble for this player
+                    if player_id not in self._chat_bubbles or self._chat_bubbles[player_id][1] < msg_time:
+                        self._chat_bubbles[player_id] = (msg_text, msg_time)
+                
+                # Remove expired speech bubbles (older than 5 seconds)
+                expired_players = []
+                for pid, (text, msg_time) in self._chat_bubbles.items():
+                    if current_time - msg_time > self._speech_bubble_duration:
+                        expired_players.append(pid)
+                for pid in expired_players:
+                    self._chat_bubbles.pop(pid, None)
+        
+        # Update chat notification timer
+        if self._chat_notification_visible:
+            self._chat_notification_timer += dt
+            if self._chat_notification_timer >= self._chat_notification_duration:
+                self._chat_notification_visible = False
+                self._chat_notification_timer = 0.0
+            # Hide notification if chat is opened
+            if self.chat_overlay and self.chat_overlay.visible:
+                self._chat_notification_visible = False
 
         # Minimap toggle logic (click to expand/collapse)
         self._update_minimap_state()
@@ -637,6 +883,8 @@ class GameScene(Scene):
             enemy.draw(screen, camera)
         for seller in self.game_manager.current_sellers:
             seller.draw(screen, camera)
+        for evolver in self.game_manager.current_evolver_npcs:
+            evolver.draw(screen, camera)
         
         # Draw navigation path on main game view
         if self.navigation_active and self.navigation_path_pixels and self.game_manager.player:
@@ -665,14 +913,33 @@ class GameScene(Scene):
                     anim.switch(dir_name)
                 anim.update_pos(Position(player["x"], player["y"]))
                 if player.get("moving", False):
-                    anim.update(dt)
+                    anim.update(self._last_dt)  # Use stored dt
                 else:
                     anim.accumulator = 0  # hold first frame when idle
                 cam = self.game_manager.player.camera
                 anim.draw(screen, cam)
-            # Remove stale sprites
+                
+                # Draw speech bubble above player if they have a recent message
+                if pid in self._chat_bubbles:
+                    msg_text, msg_time = self._chat_bubbles[pid]
+                    current_time = time.time()
+                    if current_time - msg_time <= self._speech_bubble_duration:
+                        self._draw_speech_bubble(screen, cam, Position(player["x"], player["y"]), msg_text)
+            
+            # Remove stale sprites and their speech bubbles
             for stale_id in existing_ids - current_ids:
                 self.remote_sprites.pop(stale_id, None)
+                self._chat_bubbles.pop(stale_id, None)
+        
+        # Draw speech bubble for local player if they sent a message
+        if self.game_manager.player and self.online_manager:
+            local_player_id = self.online_manager.player_id
+            if local_player_id in self._chat_bubbles:
+                msg_text, msg_time = self._chat_bubbles[local_player_id]
+                current_time = time.time()
+                if current_time - msg_time <= self._speech_bubble_duration:
+                    camera = self.game_manager.player.camera
+                    self._draw_speech_bubble(screen, camera, self.game_manager.player.position, msg_text)
 
         self.backpack_button.draw(screen)
         self.setting_button.draw(screen)
@@ -712,89 +979,137 @@ class GameScene(Scene):
 
             for entry in layout["monster_slots"]:
                 i = entry["index"]
-                monster_data = monsters_list[i]
                 slot_rect = entry["rect"]
-                
-                # Card background
-                card_rect = slot_rect.inflate(230, 40)
-                pg.draw.rect(screen, (42, 42, 56), card_rect, border_radius=8)
-                pg.draw.rect(screen, (90, 150, 210), card_rect, 2, border_radius=8)
-                if i == self.selected_monster_index:
-                    pg.draw.rect(screen, (160, 220, 255), card_rect, 3, border_radius=8)
-                
-                # Slot and sprite
-                pg.draw.rect(screen, (30, 30, 30), slot_rect, border_radius=6)
-                monster_sprite = self.load_sprite(monster_data["sprite_path"], ITEM_SLOT_SIZE)
-                screen.blit(monster_sprite, slot_rect.topleft)
-                    
-                name_surf = small_font.render(monster_data["name"], True, (240, 240, 240))
-                name_x = slot_rect.x + ITEM_SLOT_SIZE + 12
-                name_y = slot_rect.y - 6
-                screen.blit(name_surf, (name_x, name_y))
-                
-                hp_ratio = monster_data["hp"] / monster_data["max_hp"]
-                bar_width = 120
-                bar_height = 10
-                bar_x = slot_rect.x + ITEM_SLOT_SIZE + 12
-                bar_y = slot_rect.y + 22
-                
-                pg.draw.rect(screen, (0, 0, 0), (bar_x, bar_y, bar_width, bar_height))
-                pg.draw.rect(screen, (0, 255, 0), (bar_x, bar_y, bar_width * hp_ratio, bar_height))
-                
-                hp_text = f"HP: {monster_data['hp']}/{monster_data['max_hp']}"
-                hp_surf = small_font.render(hp_text, True, (220, 240, 255))
-                screen.blit(hp_surf, (bar_x, bar_y + bar_height + 4))
 
-                # Extra combat stats for clarity
-                element_text = small_font.render(f"Type: {monster_data.get('element', 'Neutral')}", True, (170, 230, 255))
-                atk_text = small_font.render(f"ATK {monster_data.get('attack', monster_data.get('damage', 10))}+{monster_data.get('bonus_attack', 0)}", True, (255, 230, 120))
-                def_text = small_font.render(f"DEF {monster_data.get('defense', 0)}+{monster_data.get('bonus_defense', 0)}", True, (180, 255, 180))
-                screen.blit(element_text, (bar_x + 140, bar_y - 2))
-                screen.blit(atk_text, (bar_x + 140, bar_y + 18))
-                screen.blit(def_text, (bar_x + 140, bar_y + 38))
+                # Check if monster exists at this index
+                if i < len(monsters_list):
+                    monster_data = monsters_list[i]
+
+                    # Card background
+                    card_rect = slot_rect.inflate(150, 30)  # Smaller card for the new layout
+                    pg.draw.rect(screen, (42, 42, 56), card_rect, border_radius=8)
+                    pg.draw.rect(screen, (90, 150, 210), card_rect, 2, border_radius=8)
+                    if i == self.selected_monster_index:
+                        pg.draw.rect(screen, (160, 220, 255), card_rect, 3, border_radius=8)
+
+                    # Slot and sprite
+                    pg.draw.rect(screen, (30, 30, 30), slot_rect, border_radius=6)
+                    monster_sprite = self.load_sprite(monster_data["sprite_path"], ITEM_SLOT_SIZE)
+                    screen.blit(monster_sprite, slot_rect.topleft)
+
+                    # Name
+                    name_surf = small_font.render(monster_data["name"], True, (240, 240, 240))
+                    name_x = card_rect.x + 10
+                    name_y = card_rect.y + card_rect.height - 25
+                    screen.blit(name_surf, (name_x, name_y))
+
+                    # HP bar
+                    hp_ratio = monster_data["hp"] / monster_data["max_hp"]
+                    bar_width = card_rect.width - 20
+                    bar_height = 8
+                    bar_x = card_rect.x + 10
+                    bar_y = card_rect.y + card_rect.height - 15
+
+                    pg.draw.rect(screen, (0, 0, 0), (bar_x, bar_y, bar_width, bar_height))
+                    pg.draw.rect(screen, (0, 255, 0), (bar_x, bar_y, bar_width * hp_ratio, bar_height))
+
+                    # Stats (compact layout)
+                    element_text = small_font.render(f"Lv.{monster_data.get('level', 1)} {monster_data.get('element', 'Neutral')[:3]}", True, (170, 230, 255))
+                    screen.blit(element_text, (card_rect.x + 10, card_rect.y + 10))
+
+                    # ATK/DEF in bottom right
+                    atk_text = small_font.render(f"ATK{monster_data.get('attack', 10)}", True, (255, 230, 120))
+                    def_text = small_font.render(f"DEF{monster_data.get('defense', 0)}", True, (180, 255, 180))
+                    screen.blit(atk_text, (card_rect.x + card_rect.width - 80, card_rect.y + card_rect.height - 40))
+                    screen.blit(def_text, (card_rect.x + card_rect.width - 80, card_rect.y + card_rect.height - 20))
+
+                else:
+                    # Empty slot - draw placeholder
+                    pg.draw.rect(screen, (42, 42, 56), slot_rect, border_radius=8)
+                    pg.draw.rect(screen, (70, 70, 70), slot_rect, 2, border_radius=8)
+
+                    # Empty slot text
+                    empty_text = small_font.render("Empty", True, (150, 150, 150))
+                    text_x = slot_rect.x + (slot_rect.width - empty_text.get_width()) // 2
+                    text_y = slot_rect.y + (slot_rect.height - empty_text.get_height()) // 2
+                    screen.blit(empty_text, (text_x, text_y))
             
-            if len(monsters_list) > 6:
-                overflow_text = self.ui_font.render(f"{len(monsters_list)-6} more in storage (team cap 6)", True, (255, 180, 120))
-                screen.blit(overflow_text, (start_x, current_y + (len(layout["monster_slots"])+1) * (ITEM_SLOT_SIZE + ITEM_PADDING)))
-            
-            # Evolution buttons are stored separately to keep the layout reusable
+            # Evolution buttons - only show for slots with Pokemon
             for ev in layout["evolve_buttons"]:
                 idx = ev["index"]
-                ev_rect = ev["rect"]
-                can_evolve = self._can_evolve(idx)
-                button_color = (0, 170, 80) if can_evolve else (70, 70, 70)
-                pg.draw.rect(screen, button_color, ev_rect, border_radius=4)
-                label = small_font.render("Evolve", True, (0, 0, 0))
-                label_x = ev_rect.x + (ev_rect.width - label.get_width()) // 2
-                label_y = ev_rect.y + (ev_rect.height - label.get_height()) // 2
-                screen.blit(label, (label_x, label_y))
+                if idx < len(monsters_list):  # Only show button if Pokemon exists
+                    ev_rect = ev["rect"]
+                    can_evolve = self._can_evolve(idx)
+                    button_color = (0, 170, 80) if can_evolve else (70, 70, 70)
+                    pg.draw.rect(screen, button_color, ev_rect, border_radius=4)
+                    label = small_font.render("Evolve", True, (0, 0, 0))
+                    label_x = ev_rect.x + (ev_rect.width - label.get_width()) // 2
+                    label_y = ev_rect.y + (ev_rect.height - label.get_height()) // 2
+                    screen.blit(label, (label_x, label_y))
 
-            current_y = layout["items_start_y"]
-            item_header_surf = self.ui_font.render("Items:", True, (220, 240, 255))
-            screen.blit(item_header_surf, (start_x, current_y - 36))
-
-            items_list = self.game_manager.bag.items 
-
+            # Items section
+            items_start_y = layout["items_start_y"]
+            items_list = self.game_manager.bag.items
+            
+            # Only draw items header if there are items to show
+            if items_list and len(layout["item_slots"]) > 0:
+                items_header_surf = self.ui_font.render("Items:", True, (220, 240, 255))
+                screen.blit(items_header_surf, (start_x, items_start_y - 35))
+            
             for entry in layout["item_slots"]:
-                j = entry["index"]
-                item_data = items_list[j]
-                slot_rect = entry["rect"]
+                i = entry["index"]
+                if i >= len(items_list):
+                    continue
+                item = items_list[i]
+                
+                # Skip items with 0 count (shouldn't happen due to layout filtering, but check anyway)
+                if item.get("count", 0) <= 0:
+                    continue
+                
+                item_rect = entry["rect"]
+                
+                # Item background with hover effect
+                item_name = item.get("name", "Unknown")
+                is_hovered = item_rect.collidepoint(input_manager.mouse_pos)
+                bg_color = (52, 52, 66) if is_hovered else (42, 42, 56)
+                border_color = (150, 200, 255) if is_hovered else (90, 150, 210)
+                
+                pg.draw.rect(screen, bg_color, item_rect, border_radius=6)
+                pg.draw.rect(screen, border_color, item_rect, 2, border_radius=6)
+                
+                # Item sprite
+                try:
+                    item_sprite = self.load_sprite(item.get("sprite_path", ""), 50)
+                    sprite_x = item_rect.x + (item_rect.width - 50) // 2
+                    sprite_y = item_rect.y + 5
+                    screen.blit(item_sprite, (sprite_x, sprite_y))
+                except:
+                    # Fallback if sprite fails to load
+                    pg.draw.rect(screen, (100, 100, 100), (item_rect.x + 5, item_rect.y + 5, 50, 50))
+                
+                # Item name (truncate if too long)
+                display_name = item_name[:12] if len(item_name) > 12 else item_name
+                name_surf = small_font.render(display_name, True, (240, 240, 240))
+                item_count = item.get("count", 0)
+                count_surf = small_font.render(f"x{item_count}", True, (255, 230, 120))
+                
+                # Center the text
+                name_x = item_rect.x + (item_rect.width - name_surf.get_width()) // 2
+                name_y = item_rect.y + item_rect.height - 25
+                screen.blit(name_surf, (name_x, name_y))
+                
+                count_x = item_rect.x + (item_rect.width - count_surf.get_width()) // 2
+                count_y = item_rect.y + item_rect.height - 10
+                screen.blit(count_surf, (count_x, count_y))
 
-                pg.draw.rect(screen, (42, 42, 56), slot_rect, border_radius=8) 
-                
-                item_sprite = self.load_sprite(item_data["sprite_path"], ITEM_SLOT_SIZE)
-                screen.blit(item_sprite, slot_rect.topleft)
-                    
-                quantity_text = f"x{item_data['count']}"
-                quantity_surf = self.ui_font.render(quantity_text, True, (255, 230, 120))
-                
-                text_x = slot_rect.x + ITEM_SLOT_SIZE - quantity_surf.get_width() - 5
-                text_y = slot_rect.y + ITEM_SLOT_SIZE - quantity_surf.get_height() - 5
-                
-                screen.blit(quantity_surf, (text_x, text_y))
-            # Hint text for item usage
-            hint = self.ui_font.render("Click item to use on selected monster | Click Evolve when ready", True, (220, 240, 255))
-            screen.blit(hint, (start_x, current_y + 140))
+            # Footer hint - split into two lines to fit within overlay
+            hint_font = pg.font.Font(None, 24)
+            hint_line1 = hint_font.render("Click Pokemon to select | Click Evolve when ready", True, (200, 220, 240))
+            hint_line2 = hint_font.render("Click items to use them", True, (200, 220, 240))
+            hint_y1 = backpack_overlay_y + backpack_overlay_height - 32
+            hint_y2 = backpack_overlay_y + backpack_overlay_height - 12
+            screen.blit(hint_line1, (start_x + 5, hint_y1))
+            screen.blit(hint_line2, (start_x + 5, hint_y2))
             self.backpack_overlay_close_button.draw(screen)
 
         elif self.shop_overlay_visible:
@@ -868,6 +1183,27 @@ class GameScene(Scene):
             message_text = self.bush_font.render("Press b to catch Pokemon!", True, (255, 255, 0))
             text_rect = message_text.get_rect(center=(GameSettings.SCREEN_WIDTH // 2, 100))
             screen.blit(message_text, text_rect)
+        
+        # Draw chat overlay
+        if self.chat_overlay:
+            self.chat_overlay.draw(screen)
+        
+        # Draw chat notification bell (bottom-right corner) - drawn last to appear on top of everything
+        if self._chat_notification_visible and self._chat_bell_sprite:
+            # Position in bottom-right corner
+            bell_size = 192  # Made 2x bigger again (was 96)
+            bell_x = GameSettings.SCREEN_WIDTH - bell_size - 20
+            bell_y = GameSettings.SCREEN_HEIGHT - bell_size - 20
+            
+            # Animate by slightly shaking (simple animation)
+            shake_offset = 0
+            if self._chat_notification_timer < 1.0:  # Shake for first second
+                # Simple shake animation using sine wave
+                shake_offset = math.sin(self._chat_notification_timer * 20) * 3
+            
+            # Scale bell sprite to desired size
+            bell_surface = pg.transform.scale(self._chat_bell_sprite, (bell_size, bell_size))
+            screen.blit(bell_surface, (bell_x + shake_offset, bell_y))
     
     def _draw_shop_items(self, screen: pg.Surface) -> None:
         """Draw the shop items list with scrolling support"""
@@ -1080,9 +1416,9 @@ class GameScene(Scene):
         self._build_navigation_panel_rect()
 
     def _build_navigation_panel_rect(self):
-        item_h = 60  # Taller items for better look
-        panel_w = 500  # Wider panel
-        panel_h = 80 + item_h * max(1, len(self.navigation_places))  # Extra space for title
+        item_h = 80  # Increased from 60 to 80 for bigger location entries
+        panel_w = 700  # Increased from 500 to 700 (40% bigger)
+        panel_h = 130 + item_h * max(1, len(self.navigation_places))  # Increased base height from 100 to 130 for hint text space
         panel_x = (GameSettings.SCREEN_WIDTH - panel_w) // 2
         panel_y = (GameSettings.SCREEN_HEIGHT - panel_h) // 2
         self.navigation_panel_rect = pg.Rect(panel_x, panel_y, panel_w, panel_h)
@@ -1303,13 +1639,13 @@ class GameScene(Scene):
         pg.draw.rect(screen, (120, 200, 255), panel, 6, border_radius=10)
         
         # Draw title
-        title_font = self.ui_font
+        title_font = pg.font.Font(None, 48)  # Increased from default 40 to 48 for bigger title
         title_text = title_font.render("Locations", True, (220, 240, 255))
         title_x = panel.x + (panel.width - title_text.get_width()) // 2
         screen.blit(title_text, (title_x, panel.y + 20))
         
         # Draw location items as cards (like backpack monster cards)
-        item_font = pg.font.Font(None, 32)
+        item_font = pg.font.Font(None, 36)  # Increased from 32 to 36 for better readability
         mouse_pos = input_manager.mouse_pos
         
         for idx, place in enumerate(self.navigation_places):
@@ -1336,11 +1672,11 @@ class GameScene(Scene):
             arrow_text = item_font.render("→", True, (150, 200, 255))
             screen.blit(arrow_text, (rect.right - arrow_text.get_width() - 20, rect.y + (rect.height - arrow_text.get_height()) // 2))
         
-        # Draw instruction text at bottom
+        # Draw instruction text at bottom with more space
         hint_font = pg.font.Font(None, 24)
         hint_text = hint_font.render("Click a location to navigate • ESC to close", True, (180, 200, 220))
         hint_x = panel.x + (panel.width - hint_text.get_width()) // 2
-        screen.blit(hint_text, (hint_x, panel.bottom - 30))
+        screen.blit(hint_text, (hint_x, panel.bottom - 40))
 
     # -----------------------------
     # Minimap helpers
@@ -1490,6 +1826,46 @@ class GameScene(Scene):
             elif len(points) == 1:
                 pg.draw.circle(screen, (255, 165, 0), points[0], 4)
 
+        def draw_viewport_frame(target_rect: pg.Rect):
+            """Draw a frame on the minimap showing what part of the screen is currently visible."""
+            if self.game_manager.player is None:
+                return
+            
+            # Get camera position
+            camera = self.game_manager.player.camera
+            
+            # Calculate viewport bounds in world coordinates
+            # The camera shows from (camera.x, camera.y) to (camera.x + SCREEN_WIDTH, camera.y + SCREEN_HEIGHT)
+            viewport_world_x = camera.x
+            viewport_world_y = camera.y
+            viewport_world_width = GameSettings.SCREEN_WIDTH
+            viewport_world_height = GameSettings.SCREEN_HEIGHT
+            
+            # Scale the viewport bounds to minimap coordinates
+            scale_x = target_rect.width / base_w
+            scale_y = target_rect.height / base_h
+            
+            # Calculate frame position and size on minimap
+            frame_x = target_rect.x + viewport_world_x * scale_x
+            frame_y = target_rect.y + viewport_world_y * scale_y
+            frame_width = viewport_world_width * scale_x
+            frame_height = viewport_world_height * scale_y
+            
+            # Only draw if frame is at least partially visible on minimap
+            frame_rect = pg.Rect(int(frame_x), int(frame_y), int(frame_width), int(frame_height))
+            if frame_rect.colliderect(target_rect):
+                # Clip frame to minimap bounds
+                clipped_x = max(frame_rect.x, target_rect.x)
+                clipped_y = max(frame_rect.y, target_rect.y)
+                clipped_right = min(frame_rect.right, target_rect.right)
+                clipped_bottom = min(frame_rect.bottom, target_rect.bottom)
+                clipped_width = clipped_right - clipped_x
+                clipped_height = clipped_bottom - clipped_y
+                
+                # Draw frame rectangle (yellow border to show viewport)
+                clipped_rect = pg.Rect(int(clipped_x), int(clipped_y), int(clipped_width), int(clipped_height))
+                pg.draw.rect(screen, (255, 255, 0), clipped_rect, 2)  # Yellow border, 2px thick
+
         def draw_legend(basis_rect: pg.Rect):
             """Draw legend bar below the expanded minimap."""
             pad = 10
@@ -1538,9 +1914,11 @@ class GameScene(Scene):
             pg.draw.rect(screen, (255, 255, 255), self._minimap_large_rect, 2)
             draw_path(self._minimap_large_rect)
             draw_all_markers(self._minimap_large_rect)
+            draw_viewport_frame(self._minimap_large_rect)  # Draw viewport frame
             draw_legend(self._minimap_large_rect)
         elif self._minimap_small_rect:
             screen.blit(small, self._minimap_small_rect.topleft)
             pg.draw.rect(screen, (255, 255, 255), self._minimap_small_rect, 2)
             draw_path(self._minimap_small_rect)
             draw_all_markers(self._minimap_small_rect)
+            draw_viewport_frame(self._minimap_small_rect)  # Draw viewport frame

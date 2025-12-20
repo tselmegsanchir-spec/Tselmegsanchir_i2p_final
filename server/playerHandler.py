@@ -13,14 +13,18 @@ class Player:
     x: float
     y: float
     map: str
+    direction: str
+    moving: bool
     last_update: float
 
-    def update(self, x: float, y: float, map: str) -> None:
+    def update(self, x: float, y: float, map: str, direction: str = "DOWN", moving: bool = False) -> None:
         if x != self.x or y != self.y or map != self.map:
             self.last_update = time.monotonic()
         self.x = x
         self.y = y
         self.map = map
+        self.direction = direction
+        self.moving = moving
 
     def is_inactive(self) -> bool:
         now = time.monotonic()
@@ -72,16 +76,16 @@ class PlayerHandler:
         with self._lock:
             pid = self._next_id
             self._next_id += 1
-            self.players[pid] = Player(pid, 0.0, 0.0, "", time.monotonic())
+            self.players[pid] = Player(pid, 0.0, 0.0, "", "DOWN", False, time.monotonic())
             return pid
 
-    def update(self, pid: int, x: float, y: float, map_name: str) -> bool:
+    def update(self, pid: int, x: float, y: float, map_name: str, direction: str = "DOWN", moving: bool = False) -> bool:
         with self._lock:
             p = self.players.get(pid)
             if not p:
                 return False
             else:
-                p.update(float(x), float(y), str(map_name))
+                p.update(float(x), float(y), str(map_name), str(direction), bool(moving))
                 return True
 
     def unregister(self, pid: int) -> bool:
@@ -99,6 +103,8 @@ class PlayerHandler:
                     "id": p.id,
                     "x": p.x,
                     "y": p.y,
-                    "map": p.map
+                    "map": p.map,
+                    "direction": p.direction,
+                    "moving": p.moving
                 }
             return player_list

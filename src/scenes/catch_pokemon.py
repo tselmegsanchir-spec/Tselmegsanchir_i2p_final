@@ -29,6 +29,7 @@ class CatchPokemonScene(Scene):
     
     # Available Pokemon pool (you can expand this list)
     # Each monster now carries element, attack, defense, and evolution metadata.
+    # Evolution chains are defined in src/data/evolution_chains.py
     available_pokemon = [
         {
             "name": "Pikachu",
@@ -41,54 +42,7 @@ class CatchPokemonScene(Scene):
             "damage": 12,  # Legacy support
             "stage": 1,
             "sprite_path": "menu_sprites/menusprite1.png",
-            "evolution": {
-                "name": "Raichu",
-                "sprite_path": "menu_sprites/menusprite11.png",
-                "hp_increase": 25,
-                "attack_increase": 6,
-                "defense_increase": 5,
-                "level_requirement": 10,
-            },
-        },
-        {
-            "name": "Charizard",
-            "element": "Fire",
-            "hp": 120,
-            "max_hp": 120,
-            "level": 5,
-            "attack": 14,
-            "defense": 8,
-            "damage": 14,
-            "stage": 1,
-            "sprite_path": "menu_sprites/menusprite2.png",
-            "evolution": {
-                "name": "Mega Charizard",
-                "sprite_path": "menu_sprites/menusprite12.png",
-                "hp_increase": 30,
-                "attack_increase": 8,
-                "defense_increase": 6,
-                "level_requirement": 12,
-            },
-        },
-        {
-            "name": "Blastoise",
-            "element": "Water",
-            "hp": 110,
-            "max_hp": 110,
-            "level": 5,
-            "attack": 13,
-            "defense": 10,
-            "damage": 13,
-            "stage": 1,
-            "sprite_path": "menu_sprites/menusprite3.png",
-            "evolution": {
-                "name": "Mega Blastoise",
-                "sprite_path": "menu_sprites/menusprite13.png",
-                "hp_increase": 28,
-                "attack_increase": 7,
-                "defense_increase": 7,
-                "level_requirement": 12,
-            },
+            "evolution": None,  # Evolution handled by evolution_chains.py
         },
         {
             "name": "Venusaur",
@@ -101,14 +55,20 @@ class CatchPokemonScene(Scene):
             "damage": 12,
             "stage": 1,
             "sprite_path": "menu_sprites/menusprite4.png",
-            "evolution": {
-                "name": "Mega Venusaur",
-                "sprite_path": "menu_sprites/menusprite14.png",
-                "hp_increase": 26,
-                "attack_increase": 6,
-                "defense_increase": 8,
-                "level_requirement": 11,
-            },
+            "evolution": None,  # Evolution handled by evolution_chains.py
+        },
+        {
+            "name": "Charizard",
+            "element": "Fire",
+            "hp": 120,
+            "max_hp": 120,
+            "level": 5,
+            "attack": 14,
+            "defense": 8,
+            "damage": 14,
+            "stage": 1,
+            "sprite_path": "menu_sprites/menusprite12.png",
+            "evolution": None,  # Evolution handled by evolution_chains.py
         },
         {
             "name": "Gengar",
@@ -120,15 +80,21 @@ class CatchPokemonScene(Scene):
             "defense": 7,
             "damage": 13,
             "stage": 1,
+            "sprite_path": "menu_sprites/menusprite15.png",
+            "evolution": None,  # Evolution handled by evolution_chains.py
+        },
+        {
+            "name": "Blastoise",
+            "element": "Water",
+            "hp": 110,
+            "max_hp": 110,
+            "level": 5,
+            "attack": 13,
+            "defense": 10,
+            "damage": 13,
+            "stage": 1,
             "sprite_path": "menu_sprites/menusprite5.png",
-            "evolution": {
-                "name": "Mega Gengar",
-                "sprite_path": "menu_sprites/menusprite15.png",
-                "hp_increase": 20,
-                "attack_increase": 7,
-                "defense_increase": 6,
-                "level_requirement": 11,
-            },
+            "evolution": None,  # No evolution chain
         },
         {
             "name": "Dragonite",
@@ -141,53 +107,7 @@ class CatchPokemonScene(Scene):
             "damage": 15,
             "stage": 1,
             "sprite_path": "menu_sprites/menusprite6.png",
-            "evolution": {
-                "name": "Dragonite Prime",
-                "sprite_path": "menu_sprites/menusprite16.png",
-                "hp_increase": 32,
-                "attack_increase": 9,
-                "defense_increase": 8,
-                "level_requirement": 14,
-            },
-        },
-        {
-            "name": "Snorlax",
-            "element": "Neutral",
-            "hp": 140,
-            "max_hp": 140,
-            "level": 5,
-            "attack": 11,
-            "defense": 12,
-            "damage": 11,
-            "stage": 1,
-            "sprite_path": "menu_sprites/menusprite7.png",
-            "evolution": None,
-        },
-        {
-            "name": "Lucario",
-            "element": "Neutral",
-            "hp": 100,
-            "max_hp": 100,
-            "level": 5,
-            "attack": 14,
-            "defense": 9,
-            "damage": 14,
-            "stage": 1,
-            "sprite_path": "menu_sprites/menusprite8.png",
-            "evolution": None,
-        },
-        {
-            "name": "Garchomp",
-            "element": "Neutral",
-            "hp": 125,
-            "max_hp": 125,
-            "level": 5,
-            "attack": 15,
-            "defense": 10,
-            "damage": 15,
-            "stage": 1,
-            "sprite_path": "menu_sprites/menusprite9.png",
-            "evolution": None,
+            "evolution": None,  # No evolution chain
         },
         {
             "name": "Mewtwo",
@@ -200,7 +120,7 @@ class CatchPokemonScene(Scene):
             "damage": 16,
             "stage": 1,
             "sprite_path": "menu_sprites/menusprite10.png",
-            "evolution": None,
+            "evolution": None,  # No evolution chain
         },
     ]
     

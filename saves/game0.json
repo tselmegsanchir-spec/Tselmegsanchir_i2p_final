@@ -46,7 +46,8 @@
           "max_tiles": 2
         }
       ],
-      "sellers": []
+      "sellers": [],
+      "evolver_npcs": []
     },
     {
       "path": "gym.tmx",
@@ -78,7 +79,16 @@
         "y": 13.0
       },
       "enemy_trainers": [],
-      "sellers": []
+      "sellers": [],
+      "evolver_npcs": [
+        {
+          "x": 15.0,
+          "y": 3.0,
+          "classification": "stationary",
+          "facing": "DOWN",
+          "max_tiles": 2
+        }
+      ]
     },
     {
       "path": "winter.tmx",
@@ -138,7 +148,8 @@
         "y": 16.0
       },
       "enemy_trainers": [],
-      "sellers": []
+      "sellers": [],
+      "evolver_npcs": []
     },
     {
       "path": "shop.tmx",
@@ -185,110 +196,30 @@
           "facing": "DOWN",
           "max_tiles": 2
         }
-      ]
+      ],
+      "evolver_npcs": []
     }
   ],
-  "current_map": "map.tmx",
+  "current_map": "gym.tmx",
   "player": {
-    "x": 31.26500259965549,
-    "y": 29.73099740034468
+    "x": 15.0,
+    "y": 4.1855376694933915
   },
   "bag": {
     "monsters": [
       {
-        "name": "Blastoise",
+        "name": "Pikachu Stage 2",
         "element": "Water",
-        "hp": 110,
-        "max_hp": 110,
-        "level": 9,
-        "attack": 13,
+        "hp": 120,
+        "max_hp": 120,
+        "level": 8,
+        "attack": 17,
         "defense": 10,
-        "damage": 13,
-        "stage": 1,
-        "sprite_path": "menu_sprites/menusprite3.png",
-        "evolution": {
-          "name": "Mega Blastoise",
-          "sprite_path": "menu_sprites/menusprite13.png",
-          "hp_increase": 28,
-          "attack_increase": 7,
-          "defense_increase": 7,
-          "level_requirement": 12
-        },
-        "bonus_attack": 20,
-        "bonus_defense": 4
-      },
-      {
-        "name": "Snorlax",
-        "element": "Neutral",
-        "hp": 140,
-        "max_hp": 140,
-        "level": 5,
-        "attack": 11,
-        "defense": 12,
-        "damage": 11,
-        "stage": 1,
-        "sprite_path": "menu_sprites/menusprite7.png",
-        "evolution": null,
-        "bonus_attack": 0,
-        "bonus_defense": 0
-      },
-      {
-        "name": "Blastoise",
-        "element": "Water",
-        "hp": 100,
-        "max_hp": 110,
-        "level": 5,
-        "attack": 13,
-        "defense": 10,
-        "damage": 13,
-        "stage": 1,
-        "sprite_path": "menu_sprites/menusprite3.png",
-        "evolution": {
-          "name": "Mega Blastoise",
-          "sprite_path": "menu_sprites/menusprite13.png",
-          "hp_increase": 28,
-          "attack_increase": 7,
-          "defense_increase": 7,
-          "level_requirement": 12
-        },
-        "bonus_attack": 0,
-        "bonus_defense": 0
-      },
-      {
-        "name": "Snorlax",
-        "element": "Neutral",
-        "hp": 140,
-        "max_hp": 140,
-        "level": 5,
-        "attack": 11,
-        "defense": 12,
-        "damage": 11,
-        "stage": 1,
-        "sprite_path": "menu_sprites/menusprite7.png",
-        "evolution": null,
-        "bonus_attack": 0,
-        "bonus_defense": 0
-      },
-      {
-        "name": "Pikachu",
-        "element": "Water",
-        "hp": 100,
-        "max_hp": 100,
-        "level": 5,
-        "attack": 12,
-        "defense": 6,
         "damage": 12,
-        "stage": 1,
-        "sprite_path": "menu_sprites/menusprite1.png",
-        "evolution": {
-          "name": "Raichu",
-          "sprite_path": "menu_sprites/menusprite11.png",
-          "hp_increase": 25,
-          "attack_increase": 6,
-          "defense_increase": 5,
-          "level_requirement": 10
-        },
-        "bonus_attack": 0,
+        "stage": 2,
+        "sprite_path": "menu_sprites/menusprite2.png",
+        "evolution": null,
+        "bonus_attack": 15,
         "bonus_defense": 0
       },
       {
@@ -302,14 +233,37 @@
         "damage": 12,
         "stage": 1,
         "sprite_path": "menu_sprites/menusprite4.png",
-        "evolution": {
-          "name": "Mega Venusaur",
-          "sprite_path": "menu_sprites/menusprite14.png",
-          "hp_increase": 26,
-          "attack_increase": 6,
-          "defense_increase": 8,
-          "level_requirement": 11
-        },
+        "evolution": null,
+        "bonus_attack": 0,
+        "bonus_defense": 0
+      },
+      {
+        "name": "Charizard",
+        "element": "Fire",
+        "hp": 120,
+        "max_hp": 120,
+        "level": 5,
+        "attack": 14,
+        "defense": 8,
+        "damage": 14,
+        "stage": 1,
+        "sprite_path": "menu_sprites/menusprite12.png",
+        "evolution": null,
+        "bonus_attack": 0,
+        "bonus_defense": 0
+      },
+      {
+        "name": "Gengar",
+        "element": "Neutral",
+        "hp": 95,
+        "max_hp": 95,
+        "level": 5,
+        "attack": 13,
+        "defense": 7,
+        "damage": 13,
+        "stage": 1,
+        "sprite_path": "menu_sprites/menusprite15.png",
+        "evolution": null,
         "bonus_attack": 0,
         "bonus_defense": 0
       }
@@ -322,20 +276,20 @@
       },
       {
         "name": "Strength Potion",
-        "count": 14,
+        "count": 8,
         "sprite_path": "ingame_ui/baricon5.png"
       },
       {
         "name": "Defense Potion",
-        "count": 11,
+        "count": 10,
         "sprite_path": "ingame_ui/baricon6.png"
       },
       {
         "name": "Heal Potion",
-        "count": 3,
+        "count": 1,
         "sprite_path": "ingame_ui/potion.png"
       }
     ],
-    "coins": 99150
+    "coins": 98650
   }
 }

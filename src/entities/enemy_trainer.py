@@ -196,16 +196,23 @@ class EnemyTrainer(Entity):
 
     def assign_random_monster(self, available_pokemon: list[dict], used_pokemon_names: set[str] | None = None) -> None:
         """
-        Assign a random pokemon to this trainer.
+        Assign a random pokemon to this trainer, excluding neutral type pokemon.
         If used_pokemon_names is provided, will avoid those names to ensure uniqueness.
         """
         if used_pokemon_names is None:
             used_pokemon_names = set()
         
-        # Filter out already used pokemon
-        available = [p for p in available_pokemon if p["name"] not in used_pokemon_names]
+        # Filter out already used pokemon and neutral pokemon
+        available = [p for p in available_pokemon 
+                    if p["name"] not in used_pokemon_names 
+                    and p.get("element", "Neutral") != "Neutral"]
         
-        # If all pokemon are used, allow any pokemon
+        # If all non-neutral pokemon are used, allow any non-neutral pokemon
+        if not available:
+            available = [p for p in available_pokemon 
+                        if p.get("element", "Neutral") != "Neutral"]
+        
+        # If still no available (all are neutral), fall back to any pokemon
         if not available:
             available = available_pokemon
         

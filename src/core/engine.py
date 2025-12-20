@@ -8,6 +8,7 @@ from src.scenes.game_scene import GameScene
 from src.scenes.setting_scene import SettingScene
 from src.scenes.fight_scene import FightScene
 from src.scenes.catch_pokemon import CatchPokemonScene
+from src.scenes.evolution_scene import ConversationScene, EvolutionResultScene
 class Engine:
 
     screen: pg.Surface              # Screen Display of the Game
@@ -30,6 +31,8 @@ class Engine:
         scene_manager.register_scene("setting", SettingScene())
         scene_manager.register_scene("fight", FightScene())
         scene_manager.register_scene("catch", CatchPokemonScene())
+        scene_manager.register_scene("conversation", ConversationScene())
+        scene_manager.register_scene("evolution_result", EvolutionResultScene())
         '''
         [TODO HACKATHON 5]
         Register the setting scene here
@@ -48,9 +51,28 @@ class Engine:
 
     def handle_events(self):
         input_manager.reset()
-        for event in pg.event.get():
+        # Check if chat is active in game scene
+        game_scene = scene_manager._scenes.get("game")
+        chat_active = False
+        if game_scene and hasattr(game_scene, "chat_overlay") and game_scene.chat_overlay:
+            chat_active = game_scene.chat_overlay.input_active
+        
+        events = pg.event.get()
+        for event in events:
             if event.type == pg.QUIT:
                 self.running = False
+            # Handle text input for chat before input_manager processes it
+            if chat_active and event.type == pg.KEYDOWN:
+                if event.unicode and event.unicode.isprintable():
+                    # Let chat handle printable characters (including 'c' when chat is active)
+                    # Only block special keys that shouldn't be typed
+                    # Allow UP/DOWN/W/S keys to pass through for scrolling
+                    if event.key not in (pg.K_RETURN, pg.K_KP_ENTER, pg.K_BACKSPACE, pg.K_ESCAPE, 
+                                        pg.K_UP, pg.K_DOWN, pg.K_w, pg.K_s):
+                        if game_scene and game_scene.chat_overlay:
+                            game_scene.chat_overlay.add_text(event.unicode)
+                        continue  # Don't pass to input_manager
+            # Always pass events to input_manager (including scrolling keys)
             input_manager.handle_events(event)
 
     def update(self, dt: float):
