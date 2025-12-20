@@ -19,7 +19,6 @@ class ChatOverlay(UIComponent):
     font: pg.font.Font
     input_font: pg.font.Font
     max_messages: int
-    scroll_offset: int
     input_active: bool
     _pending_text: str  # Text to add from external source
     
@@ -53,7 +52,6 @@ class ChatOverlay(UIComponent):
         self.input_text = ""
         self.messages = []
         self.max_messages = 50
-        self.scroll_offset = 0
         self.input_active = False
         self._pending_text = ""
         self._input_text_offset = 0  # For scrolling long input text
@@ -95,15 +93,10 @@ class ChatOverlay(UIComponent):
             return
         
         # Refresh messages from callback (throttled to every 0.1 seconds for performance)
-        old_message_count = len(self.messages)
         self._message_refresh_timer += dt
         if self._message_refresh_timer >= 0.1:
             if self.get_messages_callback:
                 self.messages = self.get_messages_callback(self.max_messages)
-                # If new messages arrived and we were at the bottom, stay at bottom
-                if len(self.messages) > old_message_count and self.scroll_offset == 0:
-                    # Already at bottom, stay there
-                    pass
             self._message_refresh_timer = 0.0
         
         # Handle input - check for key presses
@@ -124,23 +117,6 @@ class ChatOverlay(UIComponent):
                 if len(self.input_text) < 200:
                     self.input_text += self._pending_text
                 self._pending_text = ""
-        
-        # Handle scrolling (only when chat is active but not typing)
-        if self.visible and not self.input_active:
-            # Calculate how many messages can fit in the visible area
-            message_area_height = self.height - 80
-            line_height = 25
-            max_visible_lines = message_area_height // line_height
-            
-            # Calculate maximum scroll offset (how many messages we have beyond what fits)
-            max_scroll = max(0, len(self.messages) - max_visible_lines)
-            
-            # Handle scrolling up (show older messages)
-            if input_manager.key_pressed(pg.K_UP) or input_manager.key_pressed(pg.K_w):
-                self.scroll_offset = min(max_scroll, self.scroll_offset + 1)
-            # Handle scrolling down (show newer messages)
-            if input_manager.key_pressed(pg.K_DOWN) or input_manager.key_pressed(pg.K_s):
-                self.scroll_offset = max(0, self.scroll_offset - 1)
     
     @override
     def draw(self, screen: pg.Surface) -> None:
@@ -166,19 +142,15 @@ class ChatOverlay(UIComponent):
         message_area_height = self.height - 80  # Leave room for input
         message_area_rect = pg.Rect(self.x + 5, message_area_y, self.width - 10, message_area_height)
         
-        # Draw messages (with scrolling)
+        # Draw messages (show latest messages that fit)
         # Calculate how many messages can fit
         line_height = 25
         max_visible_lines = message_area_height // line_height
         
-        # Calculate which messages to show based on scroll offset
-        # scroll_offset = 0 means showing the newest messages (at bottom)
-        # Higher scroll_offset means showing older messages (scrolling up)
+        # Show only the latest messages that fit on screen
         total_messages = len(self.messages)
-        start_index = max(0, total_messages - max_visible_lines - self.scroll_offset)
-        end_index = total_messages - self.scroll_offset
-        
-        visible_messages = self.messages[start_index:end_index] if end_index > 0 else []
+        start_index = max(0, total_messages - max_visible_lines)
+        visible_messages = self.messages[start_index:] if total_messages > 0 else []
         
         y_offset = 0
         
@@ -248,13 +220,7 @@ class ChatOverlay(UIComponent):
         if self.input_active:
             hint_text = "Press ENTER to send, ESC to close"
         else:
-            # Show scroll hint when not typing
-            total_messages = len(self.messages)
-            max_visible_lines = message_area_height // line_height
-            if total_messages > max_visible_lines:
-                hint_text = f"UP/DOWN to scroll ({self.scroll_offset + max_visible_lines}/{total_messages} messages) | C to type"
-            else:
-                hint_text = "Press C to type, ESC to close"
+            hint_text = "Press C to type, ESC to close"
         hint_surf = self.font.render(hint_text, True, (150, 150, 150))
         screen.blit(hint_surf, (self.x + 10, input_y - 20))
 

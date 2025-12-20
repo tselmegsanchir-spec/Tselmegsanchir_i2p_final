@@ -66,9 +66,7 @@ class Engine:
                 if event.unicode and event.unicode.isprintable():
                     # Let chat handle printable characters (including 'c' when chat is active)
                     # Only block special keys that shouldn't be typed
-                    # Allow UP/DOWN/W/S keys to pass through for scrolling
-                    if event.key not in (pg.K_RETURN, pg.K_KP_ENTER, pg.K_BACKSPACE, pg.K_ESCAPE, 
-                                        pg.K_UP, pg.K_DOWN, pg.K_w, pg.K_s):
+                    if event.key not in (pg.K_RETURN, pg.K_KP_ENTER, pg.K_BACKSPACE, pg.K_ESCAPE):
                         if game_scene and game_scene.chat_overlay:
                             game_scene.chat_overlay.add_text(event.unicode)
                         continue  # Don't pass to input_manager

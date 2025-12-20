@@ -200,39 +200,39 @@
       "evolver_npcs": []
     }
   ],
-  "current_map": "gym.tmx",
+  "current_map": "map.tmx",
   "player": {
-    "x": 15.0,
-    "y": 4.864000000000001
+    "x": 31.313050357662128,
+    "y": 29.51544574285499
   },
   "bag": {
     "monsters": [
       {
-        "name": "Venusaur Stage 4",
+        "name": "Ivysaur",
         "element": "Grass",
-        "hp": 177,
-        "max_hp": 177,
-        "level": 20,
-        "attack": 30,
-        "defense": 30,
+        "hp": 120,
+        "max_hp": 120,
+        "level": 8,
+        "attack": 15,
+        "defense": 10,
         "damage": 12,
-        "stage": 4,
-        "sprite_path": "menu_sprites/menusprite9.png",
+        "stage": 2,
+        "sprite_path": "menu_sprites/menusprite4.png",
         "evolution": null,
         "bonus_attack": 0,
         "bonus_defense": 0
       },
       {
-        "name": "Charizard Stage 3",
+        "name": "Charmander",
         "element": "Fire",
-        "hp": 178,
-        "max_hp": 178,
-        "level": 16,
-        "attack": 29,
-        "defense": 21,
-        "damage": 14,
-        "stage": 3,
-        "sprite_path": "menu_sprites/menusprite14.png",
+        "hp": 100,
+        "max_hp": 100,
+        "level": 5,
+        "attack": 12,
+        "defense": 8,
+        "damage": 10,
+        "stage": 1,
+        "sprite_path": "menu_sprites/menusprite12.png",
         "evolution": null,
         "bonus_attack": 0,
         "bonus_defense": 0
@@ -268,31 +268,31 @@
         "bonus_defense": 0
       },
       {
-        "name": "Pikachu Stage 3",
+        "name": "Raichu",
         "element": "Water",
-        "hp": 145,
-        "max_hp": 145,
-        "level": 12,
-        "attack": 23,
-        "defense": 15,
+        "hp": 125,
+        "max_hp": 125,
+        "level": 10,
+        "attack": 18,
+        "defense": 11,
         "damage": 12,
-        "stage": 3,
-        "sprite_path": "menu_sprites/menusprite3.png",
+        "stage": 2,
+        "sprite_path": "menu_sprites/menusprite2.png",
         "evolution": null,
         "bonus_attack": 0,
         "bonus_defense": 0
       },
       {
-        "name": "Pikachu Stage 3",
-        "element": "Water",
-        "hp": 145,
-        "max_hp": 145,
+        "name": "Ivysaur",
+        "element": "Grass",
+        "hp": 120,
+        "max_hp": 120,
         "level": 30,
-        "attack": 23,
-        "defense": 15,
+        "attack": 15,
+        "defense": 10,
         "damage": 12,
-        "stage": 3,
-        "sprite_path": "menu_sprites/menusprite3.png",
+        "stage": 2,
+        "sprite_path": "menu_sprites/menusprite4.png",
         "evolution": null,
         "bonus_attack": 0,
         "bonus_defense": 0
@@ -306,20 +306,20 @@
       },
       {
         "name": "Strength Potion",
-        "count": 10,
+        "count": 9,
         "sprite_path": "ingame_ui/baricon5.png"
       },
       {
         "name": "Defense Potion",
-        "count": 14,
+        "count": 13,
         "sprite_path": "ingame_ui/baricon6.png"
       },
       {
         "name": "Heal Potion",
-        "count": 9,
+        "count": 8,
         "sprite_path": "ingame_ui/potion.png"
       }
     ],
-    "coins": 91700
+    "coins": 92700
   }
 }

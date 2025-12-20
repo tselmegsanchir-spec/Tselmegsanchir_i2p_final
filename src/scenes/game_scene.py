@@ -1551,10 +1551,23 @@ class GameScene(Scene):
         self.navigation_active = True
         player.auto_moving = False
 
+    def _is_tile_occupied_by_trainer(self, tile_x: int, tile_y: int) -> bool:
+        """Check if a tile is occupied by an enemy trainer."""
+        tile_size = GameSettings.TILE_SIZE
+        for trainer in self.game_manager.current_enemy_trainers:
+            trainer_tile_x = int(trainer.position.x // tile_size)
+            trainer_tile_y = int(trainer.position.y // tile_size)
+            if trainer_tile_x == tile_x and trainer_tile_y == tile_y:
+                return True
+        return False
+    
     def _bfs_path(self, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]] | None:
         cmap = self.game_manager.current_map
         w, h = cmap.get_size_tiles()
         if not (0 <= goal[0] < w and 0 <= goal[1] < h):
+            return None
+        # Don't path to a goal that's occupied by an enemy trainer
+        if self._is_tile_occupied_by_trainer(goal[0], goal[1]):
             return None
         from collections import deque
         q = deque([start])
@@ -1571,6 +1584,9 @@ class GameScene(Scene):
                 if (nx, ny) in visited:
                     continue
                 if cmap.is_blocked_tile(nx, ny):
+                    continue
+                # Check if tile is occupied by an enemy trainer
+                if self._is_tile_occupied_by_trainer(nx, ny):
                     continue
                 visited[(nx, ny)] = cur
                 q.append((nx, ny))
